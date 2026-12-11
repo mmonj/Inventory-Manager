@@ -18,10 +18,16 @@ export function BarcodeSheetHeader(props: Props) {
   return (
     <section>
       <div className="company-logo-container p-3 text-center">
-        <img
-          src={props.barcodeSheet.parent_company.third_party_logo_url}
-          alt={`${props.barcodeSheet.parent_company.expanded_name} logo`}
-        />
+        {props.barcodeSheet.parent_company.third_party_logo_url === null ? (
+          <h2 className="company-name-fallback">
+            {props.barcodeSheet.parent_company.display_name}
+          </h2>
+        ) : (
+          <img
+            src={props.barcodeSheet.parent_company.third_party_logo_url}
+            alt={`${props.barcodeSheet.parent_company.display_name} logo`}
+          />
+        )}
       </div>
       <h5 className="text-center mb-3">{props.barcodeSheet.store_name}</h5>
       <h6 className="item-count-indicator text-center mb-3">

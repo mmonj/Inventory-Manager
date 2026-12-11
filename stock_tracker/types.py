@@ -14,8 +14,9 @@ class ProductInterface(TypedDict):
 
 class ParentCompanyInterface(TypedDict):
     short_name: str
-    expanded_name: str
-    third_party_logo_url: str
+    expanded_name: str | None
+    display_name: str
+    third_party_logo_url: str | None
 
 
 class ProductAdditionInterface(TypedDict):

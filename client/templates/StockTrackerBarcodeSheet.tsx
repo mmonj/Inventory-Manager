@@ -31,7 +31,7 @@ export function Template(props: templates.StockTrackerBarcodeSheet) {
   // Swap in a sanitized title just for the print, then restore it once the dialog closes.
   function handlePrint() {
     const filename =
-      `Barcode Sheet - ${props.barcodeSheet.parent_company.expanded_name} - ${props.barcodeSheet.store_name}`
+      `Barcode Sheet - ${props.barcodeSheet.parent_company.display_name} - ${props.barcodeSheet.store_name}`
         .replace(/[/\\:*?"<>|]+/g, " ")
         .replace(/\s+/g, " ")
         .trim();
@@ -68,7 +68,7 @@ export function Template(props: templates.StockTrackerBarcodeSheet) {
 
   return (
     <Layout
-      title={`Barcode Sheet for ${props.barcodeSheet.parent_company.expanded_name}: ${props.barcodeSheet.store_name}`}
+      title={`Barcode Sheet for ${props.barcodeSheet.parent_company.display_name}: ${props.barcodeSheet.store_name}`}
       navbar={<NavigationBar extraClassName="bg-light navbar-light " />}
       bsTheme="dark"
       className="barcode-sheet-main"

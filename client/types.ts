@@ -57,7 +57,8 @@ export const BarcodeSheetSchema = z.object({
     parent_company: z.object({
       short_name: z.string(),
       expanded_name: z.string().nullable(),
-      third_party_logo_url: z.string(),
+      display_name: z.string(),
+      third_party_logo_url: z.string().nullable(),
     }),
     product_additions: z.array(
       z.object({
