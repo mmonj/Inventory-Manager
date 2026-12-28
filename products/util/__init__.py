@@ -110,6 +110,11 @@ def get_current_work_cycle() -> WorkCycle:
 
         new_work_cycles.append(new_work_cycle)
 
-    new_work_cycles = WorkCycle.objects.bulk_create(new_work_cycles)
+    # Another request may be creating the same work cycles right now, so skip any it saved first
+    WorkCycle.objects.bulk_create(new_work_cycles, ignore_conflicts=True)
 
-    return new_work_cycles[-1]
+    # Re-read, since bulk_create doesn't set ids when it ignores conflicts
+    current_work_cycle = new_work_cycles[-1]
+    return WorkCycle.objects.get(
+        start_date=current_work_cycle.start_date, end_date=current_work_cycle.end_date
+    )
