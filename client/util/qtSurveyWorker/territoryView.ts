@@ -5,6 +5,7 @@ import {
   interfaces,
 } from "@reactivated";
 
+import { TLatLng, getDistanceKm, sortByDistance } from "@client/util/qtSurveyWorker/latLng";
 import { TServiceOrder, isSunday, matchesSearch } from "@client/util/qtSurveyWorker/scheduleUtils";
 
 type TRecentlySeenStore = SurveyWorkerQtraxViewsTemplatesTRecentlySeenStore;
@@ -81,12 +82,6 @@ export interface TVisitPlanInput {
   showVisited: boolean;
   /** The user's location, given while "Sort by distance" is on, to sort Remaining by. */
   location?: TLatLng;
-}
-
-/** A point on the map, in degrees. */
-export interface TLatLng {
-  lat: number;
-  lng: number;
 }
 
 /** One store in a visit plan's card list, of either kind. */
@@ -269,38 +264,15 @@ function getStoreEntryLatLng(storeEntry: TTerritoryStoreEntry): TLatLng | null {
   return latitude === null || longitude === null ? null : { lat: latitude, lng: longitude };
 }
 
-const EARTH_RADIUS_KM = 6371;
-
-function toRadians(degrees: number): number {
-  return (degrees * Math.PI) / 180;
-}
-
-/** The straight-line (great-circle) distance between two points, in kilometres. */
-function getDistanceKm(from: TLatLng, to: TLatLng): number {
-  const latDelta = toRadians(to.lat - from.lat);
-  const lngDelta = toRadians(to.lng - from.lng);
-  const haversine =
-    Math.sin(latDelta / 2) ** 2 +
-    Math.cos(toRadians(from.lat)) * Math.cos(toRadians(to.lat)) * Math.sin(lngDelta / 2) ** 2;
-  return 2 * EARTH_RADIUS_KM * Math.asin(Math.sqrt(haversine));
-}
-
 /** The store entries nearest `location` first. Stores the map can't pin go last, in order. */
-function sortByDistance(
+function sortStoreEntriesByDistance(
   storeEntries: TTerritoryStoreEntry[],
   location: TLatLng
 ): TTerritoryStoreEntry[] {
-  return (
-    storeEntries
-      .map((storeEntry) => {
-        const storeLatLng = getStoreEntryLatLng(storeEntry);
-        const distanceKm = storeLatLng === null ? Infinity : getDistanceKm(location, storeLatLng);
-        return { storeEntry, distanceKm };
-      })
-      // Infinity - Infinity is NaN, so two unpinned stores compare equal and keep their order
-      .sort((a, b) => a.distanceKm - b.distanceKm || 0)
-      .map(({ storeEntry }) => storeEntry)
-  );
+  return sortByDistance(storeEntries, (storeEntry) => {
+    const storeLatLng = getStoreEntryLatLng(storeEntry);
+    return storeLatLng === null ? null : getDistanceKm(location, storeLatLng);
+  });
 }
 
 /**
@@ -363,7 +335,7 @@ function buildVisitPlanView(
     remaining:
       visitPlanInput.location === undefined
         ? remaining
-        : sortByDistance(remaining, visitPlanInput.location),
+        : sortStoreEntriesByDistance(remaining, visitPlanInput.location),
     skipped: shownStoreEntries.filter((storeEntry) => hasOutcomeKind(storeEntry, "skipped")),
     visited: visitPlanInput.showVisited
       ? shownStoreEntries.filter((storeEntry) => hasOutcomeKind(storeEntry, "visited"))

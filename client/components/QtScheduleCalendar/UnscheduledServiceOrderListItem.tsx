@@ -14,6 +14,8 @@ interface Props {
   checkbox?: React.ReactNode;
   // Visually greys out the row
   isDisabled?: boolean;
+  // How far the store is from the rep home, or null to leave it out
+  distanceLabel: string | null;
 }
 
 export function UnscheduledServiceOrderListItem(props: Props) {
@@ -42,6 +44,9 @@ export function UnscheduledServiceOrderListItem(props: Props) {
           <div className="fw-semibold">
             {so.JobId} {so.ServiceOrderDescription} ({so.ServiceOrderId})
           </div>
+          {props.distanceLabel !== null && (
+            <div className="text-muted small">{props.distanceLabel}</div>
+          )}
           <div className="qt-uso-address-narrow">
             <StoreAddressBlock so={so} />
           </div>

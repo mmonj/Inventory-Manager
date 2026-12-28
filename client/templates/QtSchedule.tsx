@@ -1,11 +1,16 @@
 import React from "react";
 
 import { AnimatePresence, LazyMotion, domAnimation } from "motion/react";
-import { Alert, Button, Card, Form, ListGroup, Spinner } from "react-bootstrap";
+import { Alert, Button, Card, Form, InputGroup, ListGroup, Spinner } from "react-bootstrap";
 
 import { interfaces, templates } from "@reactivated";
 
-import { faCopy, faFilter, faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
+import {
+  faCopy,
+  faFilter,
+  faTimes,
+  faTriangleExclamation,
+} from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 
 import { ButtonWithSpinner } from "@client/components/ButtonWithSpinner";
@@ -26,11 +31,13 @@ import {
   TEnterableModeKind,
   calendarModeReducer,
 } from "@client/util/qtSurveyWorker/calendarMode";
+import { TLatLng } from "@client/util/qtSurveyWorker/latLng";
 import {
   TServiceOrder,
   TUnscheduledOrderBy,
   UNSCHEDULED_ORDER_BY_OPTIONS,
   describeScheduleChangeProblems,
+  formatDistanceFromRepHome,
   formatShortDate,
   formatWeekdayShortDate,
   formatWindow,
@@ -50,6 +57,18 @@ import { Layout } from "../components/Layout";
 import "@client/scss/react-day-picker.scss";
 
 const LAST_SELECTED_REP_ID_KEY = "calendar-rep-id-last-used";
+
+/** The rep's home coordinates, or null while their address hasn't been geocoded. */
+function getRepHome(
+  repDetails: templates.QtSchedule["rep_details"],
+  repId: number | null
+): TLatLng | null {
+  const rep = repDetails.find((repDetail) => repDetail.id === repId);
+  if (rep === undefined || rep.address_latitude === null || rep.address_longitude === null) {
+    return null;
+  }
+  return { lat: rep.address_latitude, lng: rep.address_longitude };
+}
 
 /** A `ButtonWithSpinner` fetch state that spins while a schedule change is pending. */
 function scheduleChangeFetchState(scheduleChange: { isPending: boolean }) {
@@ -122,6 +141,10 @@ export function Template(props: templates.QtSchedule) {
   );
   const [unscheduledOrderBy, setUnscheduledOrderBy] =
     React.useState<TUnscheduledOrderBy>("Location");
+  const repHome = React.useMemo(
+    () => getRepHome(props.rep_details, selectedRepId),
+    [props.rep_details, selectedRepId]
+  );
   const [showJobClientFilter, setShowJobClientFilter] = React.useState(false);
   const [selectedJobClients, setSelectedJobClients] = React.useState<Set<string>>(new Set());
   const [unscheduledSearchQuery, setUnscheduledSearchQuery] = React.useState("");
@@ -158,6 +181,11 @@ export function Template(props: templates.QtSchedule) {
     const repId = Number(event.target.value);
     dispatchCalendarMode({ type: "fieldRepChanged" });
     defaultDateRepIdRef.current = null;
+
+    // Distance isn't offered for a rep without home coordinates
+    if (unscheduledOrderBy === "Distance" && getRepHome(props.rep_details, repId) === null) {
+      setUnscheduledOrderBy("Location");
+    }
 
     if (repId < 0) {
       setSelectedRepId(null);
@@ -370,12 +398,13 @@ export function Template(props: templates.QtSchedule) {
   const isUnscheduledFilterActive = isJobClientFilterActive || isSearchFilterActive;
 
   const groupedSchedulableForSelectedDate = React.useMemo(
-    () => sortServiceOrdersBy(scheduleView.schedulableForSelectedDate, unscheduledOrderBy),
-    [scheduleView.schedulableForSelectedDate, unscheduledOrderBy]
+    () => sortServiceOrdersBy(scheduleView.schedulableForSelectedDate, unscheduledOrderBy, repHome),
+    [scheduleView.schedulableForSelectedDate, unscheduledOrderBy, repHome]
   );
   const groupedOutsideWindowForSelectedDate = React.useMemo(
-    () => sortServiceOrdersBy(scheduleView.outsideWindowForSelectedDate, unscheduledOrderBy),
-    [scheduleView.outsideWindowForSelectedDate, unscheduledOrderBy]
+    () =>
+      sortServiceOrdersBy(scheduleView.outsideWindowForSelectedDate, unscheduledOrderBy, repHome),
+    [scheduleView.outsideWindowForSelectedDate, unscheduledOrderBy, repHome]
   );
 
   const autoScheduleSelectedServiceOrderIds =
@@ -532,6 +561,12 @@ export function Template(props: templates.QtSchedule) {
     );
   }
 
+  function getDistanceLabel(serviceOrder: TServiceOrder): string | null {
+    return unscheduledOrderBy === "Distance" && repHome !== null
+      ? formatDistanceFromRepHome(serviceOrder, repHome)
+      : null;
+  }
+
   return (
     <LazyMotion features={domAnimation}>
       <Layout title="Schedule" navbar={<NavigationBar />} className="mw-rem-90 mx-auto px-2 mb-4">
@@ -666,7 +701,9 @@ export function Template(props: templates.QtSchedule) {
                           setUnscheduledOrderBy(event.target.value as TUnscheduledOrderBy)
                         }
                       >
-                        {UNSCHEDULED_ORDER_BY_OPTIONS.map((option) => (
+                        {UNSCHEDULED_ORDER_BY_OPTIONS.filter(
+                          (option) => option !== "Distance" || repHome !== null
+                        ).map((option) => (
                           <option key={option} value={option}>
                             Order By: {option}
                           </option>
@@ -675,14 +712,27 @@ export function Template(props: templates.QtSchedule) {
                     </div>
                   </Card.Header>
                   <div className="px-3 pt-3">
-                    <Form.Control
-                      type="search"
-                      size="sm"
-                      className="py-2"
-                      placeholder="Search by job title or address..."
-                      value={unscheduledSearchQuery}
-                      onChange={(event) => setUnscheduledSearchQuery(event.target.value)}
-                    />
+                    <InputGroup size="sm">
+                      <Form.Control
+                        type="text"
+                        className="py-2"
+                        placeholder="Search by job title or address..."
+                        value={unscheduledSearchQuery}
+                        onChange={(event) => setUnscheduledSearchQuery(event.target.value)}
+                      />
+                      {unscheduledSearchQuery !== "" && (
+                        <button
+                          type="button"
+                          className="btn bg-transparent"
+                          // above the focused input, but below the busy overlay
+                          style={{ width: "40px", marginLeft: "-40px", zIndex: 6 }}
+                          aria-label="Clear search"
+                          onClick={() => setUnscheduledSearchQuery("")}
+                        >
+                          <FontAwesomeIcon icon={faTimes} color="#d9d9d9" />
+                        </button>
+                      )}
+                    </InputGroup>
                   </div>
                   {isUnscheduledFilterActive && (
                     <div className="px-3 pb-3">
@@ -780,6 +830,7 @@ export function Template(props: templates.QtSchedule) {
                         <UnscheduledServiceOrderListItem
                           key={so.ServiceOrderId}
                           so={so}
+                          distanceLabel={getDistanceLabel(so)}
                           checkbox={
                             autoScheduleSelectedServiceOrderIds !== null ? (
                               <Form.Check
@@ -835,6 +886,7 @@ export function Template(props: templates.QtSchedule) {
                           <UnscheduledServiceOrderListItem
                             key={so.ServiceOrderId}
                             so={so}
+                            distanceLabel={getDistanceLabel(so)}
                             isDisabled
                             action={
                               <span

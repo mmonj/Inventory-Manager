@@ -8,8 +8,8 @@ import { faLocationCrosshairs } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 
 import { fetchByReactivated } from "@client/util/commonUtil";
+import { TLatLng } from "@client/util/qtSurveyWorker/latLng";
 import {
-  TLatLng,
   TTerritoryRecentlySeenStore,
   TTerritoryStore,
 } from "@client/util/qtSurveyWorker/territoryView";

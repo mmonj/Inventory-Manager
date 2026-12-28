@@ -43,9 +43,9 @@ import {
   TVisitPlanStoreControls,
 } from "@client/components/qtSurveyWorker/VisitPlanOutcomeControls";
 import { NavigationBar } from "@client/components/stockTracker/NavigationBar";
+import { TLatLng } from "@client/util/qtSurveyWorker/latLng";
 import { TRequestResult, sendJsonRequest } from "@client/util/qtSurveyWorker/sendJsonRequest";
 import {
-  TLatLng,
   TRepTerritoryData,
   TTerritoryRep,
   TVisitPlanInput,

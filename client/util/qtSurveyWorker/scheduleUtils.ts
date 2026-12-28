@@ -1,5 +1,7 @@
 import { interfaces } from "@reactivated";
 
+import { TLatLng, getDistanceKm, sortByDistance } from "@client/util/qtSurveyWorker/latLng";
+
 export type TSchedule = NonNullable<interfaces.QtViewRepDetail["rep_sync_data"]["schedule"]>;
 export type TServiceOrder = TSchedule["ServiceOrders"][number];
 type TServiceOrderOutcome = interfaces.QtScheduleChangeReport["outcomes"][number];
@@ -50,7 +52,12 @@ export function describeScheduleChangeProblems(
   ].join("\n");
 }
 
-export const UNSCHEDULED_ORDER_BY_OPTIONS = ["Location", "Start Date", "Due Date"] as const;
+export const UNSCHEDULED_ORDER_BY_OPTIONS = [
+  "Location",
+  "Start Date",
+  "Due Date",
+  "Distance",
+] as const;
 export type TUnscheduledOrderBy = (typeof UNSCHEDULED_ORDER_BY_OPTIONS)[number];
 
 /** Formats a job duration in minutes as e.g. "45 min" or "1.5 hrs". */
@@ -110,14 +117,14 @@ export function formatWindow(so: TServiceOrder): string {
 
 /**
  * Builds a string sort key that clusters service orders by store location
- * (physical-visit flag, then city, then lat/lng), so adjacent list items
+ * (physical-visit flag, then city, then lat/lng, then site id), so adjacent list items
  * belong to the same store. Job description and range-end are appended only
  * to break ties within a store.
  */
 export function getStoreGroupKey(so: TServiceOrder): string {
   return `Physical Visit: ${so.Address.IsPhysicalVisit.toString()} ${so.Address.City} ${
     so.Address.Latitude
-  } ${so.Address.Longitude} ${so.ServiceOrderDescription} ${so.DateScheduleRangeEnd}`;
+  } ${so.Address.Longitude} ${so.Address.SiteId} ${so.ServiceOrderDescription} ${so.DateScheduleRangeEnd}`;
 }
 
 /** Builds the text a service order is matched against for the Unscheduled SOs search box. */
@@ -156,16 +163,54 @@ function getDueDateSortKey(so: TServiceOrder): string {
   return `${so.DateScheduleRangeEnd} ${getStoreGroupKey(so)}`;
 }
 
+const MILES_PER_KM = 0.621371;
+
 /**
- * Sorts service orders per the selected "Order By" option (Location, Start
- * Date, or Due Date). Start Date/Due Date sorts fall back to store-location
- * grouping to break ties between orders sharing the same date.
+ * The straight-line distance from the rep home to a service order's store, or null for a
+ * non-physical visit, whose coordinates are the company HQ's.
+ */
+function getDistanceFromRepHomeKm(so: TServiceOrder, repHome: TLatLng): number | null {
+  if (!so.Address.IsPhysicalVisit) {
+    return null;
+  }
+  return getDistanceKm(repHome, { lat: so.Address.Latitude, lng: so.Address.Longitude });
+}
+
+/** Formats how far a service order's store is from the rep home, e.g. "4.2 mi from home". */
+export function formatDistanceFromRepHome(so: TServiceOrder, repHome: TLatLng): string | null {
+  const distanceKm = getDistanceFromRepHomeKm(so, repHome);
+  return distanceKm === null ? null : `${(distanceKm * MILES_PER_KM).toFixed(1)} mi from home`;
+}
+
+/** Sorts the stores nearest the rep home first, and non-physical visits last. */
+function sortByDistanceFromRepHome(
+  serviceOrders: TServiceOrder[],
+  repHome: TLatLng
+): TServiceOrder[] {
+  // Grouped by store first, so equally far stores don't mix their service orders
+  return sortByDistance(groupByStore(serviceOrders), (so) => getDistanceFromRepHomeKm(so, repHome));
+}
+
+/**
+ * Sorts service orders per the selected "Order By" option. Every option falls back to
+ * store-location grouping to break ties, and so does Distance when there's no rep home to
+ * measure from.
  */
 export function sortServiceOrdersBy(
   serviceOrders: TServiceOrder[],
-  orderBy: TUnscheduledOrderBy
+  orderBy: TUnscheduledOrderBy,
+  repHome: TLatLng | null
 ): TServiceOrder[] {
-  const sortKeyGettersByOrder: Record<TUnscheduledOrderBy, (so: TServiceOrder) => string> = {
+  if (orderBy === "Distance") {
+    return repHome === null
+      ? groupByStore(serviceOrders)
+      : sortByDistanceFromRepHome(serviceOrders, repHome);
+  }
+
+  const sortKeyGettersByOrder: Record<
+    Exclude<TUnscheduledOrderBy, "Distance">,
+    (so: TServiceOrder) => string
+  > = {
     Location: getStoreGroupKey,
     "Start Date": getStartDateSortKey,
     "Due Date": getDueDateSortKey,
