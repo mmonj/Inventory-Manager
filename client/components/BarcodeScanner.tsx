@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useRef, useState } from "react";
+import React, { useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import Button from "react-bootstrap/Button";
 import Nav from "react-bootstrap/Nav";
@@ -200,9 +200,37 @@ function Html5QrcodePlugin({
   return <div id={viewportElementId} />;
 }
 
+function askBeforeLeaving(event: BeforeUnloadEvent): void {
+  event.preventDefault();
+}
+
+function subscribeToNothing() {
+  return () => {};
+}
+
+function hasPageBeenTapped(): boolean {
+  // Missing in older browsers
+  const userActivation = navigator.userActivation as UserActivation | undefined;
+  return userActivation?.hasBeenActive ?? false;
+}
+
 export function BarcodeScanner(props: IScannerProps) {
   const [activeNavLink, setActiveNavLink] = useState<TNavLinkType>("scanner");
   const [scannerZoom, setScannerZoom] = useState(2);
+  const [isStartPressed, setIsStartPressed] = useState(false);
+  const isPageTapped = useSyncExternalStore(subscribeToNothing, hasPageBeenTapped, () => false);
+
+  // Browsers only show the leave prompt once the page has been tapped, and scanning isn't a tap. So
+  // on an untapped page, the camera waits for one.
+  const isCameraAllowed = isStartPressed || isPageTapped;
+
+  // Covers every way of leaving the page (Back, any link, reload), so links need no guards of their own
+  useEffect(() => {
+    window.addEventListener("beforeunload", askBeforeLeaving);
+    return () => {
+      window.removeEventListener("beforeunload", askBeforeLeaving);
+    };
+  }, []);
 
   return (
     <div>
@@ -232,7 +260,21 @@ export function BarcodeScanner(props: IScannerProps) {
       </Nav>
 
       <div className="mt-3">
-        {activeNavLink === "scanner" && (
+        {activeNavLink === "scanner" && !isCameraAllowed && (
+          <div className="p-3">
+            <Button
+              type="button"
+              variant="primary"
+              size="lg"
+              className="w-100"
+              onClick={() => setIsStartPressed(true)}
+            >
+              <FontAwesomeIcon icon={faCamera} className="me-2" />
+              Start scanning
+            </Button>
+          </div>
+        )}
+        {activeNavLink === "scanner" && isCameraAllowed && (
           <Html5QrcodePlugin {...props} scannerZoom={scannerZoom} setScannerZoom={setScannerZoom} />
         )}
         {activeNavLink === "keyboard" && (

@@ -13,6 +13,8 @@ import { createProductLocatorApi } from "@client/util/productLocator/productLoca
 
 import "@client/scss/stock_tracker/scanner.scss";
 
+// Reloads the page, which then reads the audit from the URL. Don't also select the audit in state:
+// that would show the scanner, whose leave prompt could interrupt the reload.
 function setQueryParameter(key: string, value: string) {
   const url = new URL(window.location.href);
   url.searchParams.set(key, value);
@@ -48,7 +50,6 @@ export function Template(props: templates.ProductLocatorScanAudit) {
       return;
     }
 
-    setSelectedScanAuditId(() => parseInt(scanAuditSelectRef.current!.value));
     setQueryParameter("scan-audit-id", scanAuditSelectRef.current!.value);
   }
 
@@ -60,7 +61,6 @@ export function Template(props: templates.ProductLocatorScanAudit) {
     );
 
     if (isSuccess) {
-      setSelectedScanAuditId(() => result.scan_audit.pk);
       setQueryParameter("scan-audit-id", result.scan_audit.pk.toString());
     }
   }
