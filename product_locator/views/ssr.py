@@ -11,6 +11,7 @@ from product_locator.views import templates
 
 from ..models import Planogram, PlanogramUpdate, ProductScanAudit, Store
 from ..planogram_updates import get_old_plano
+from .home_location_snapshot import take_home_location_snapshot
 from .permissions import superuser_required
 
 if TYPE_CHECKING:
@@ -32,12 +33,10 @@ def scanner(request: HttpRequest) -> HttpResponse:
     # A missing or unknown store shows the store picker
     store_id = request.GET.get("store-id", "")
     store = Store.objects.filter(pk=int(store_id)).first() if store_id.isdecimal() else None
-    planograms = (
-        Planogram.objects.current_at(store).order_by("-date_start") if store is not None else []
-    )
+    snapshot = take_home_location_snapshot(store) if store is not None else None
 
     return templates.ProductLocatorScanner(
-        stores=list(stores), store=store, planograms=list(planograms)
+        stores=list(stores), store=store, snapshot=snapshot
     ).render(request)
 
 

@@ -50,6 +50,7 @@ def post_home_location_assignment(
         reverse("product_locator:add_new_product_location", args=[store_id, planogram_id]),
         data=request_body,
         content_type="application/json",
+        headers={"accept": "application/json"},
     )
 
 
@@ -773,11 +774,11 @@ def test_scanner_offers_only_the_chosen_stores_current_planograms(
     assert response.status_code == 200
     scanner_props = json.loads(response.content)["props"]
     assert scanner_props["store"] == {"pk": store.pk, "name": store.name}
-    assert scanner_props["planograms"] == [{"pk": planogram.pk, "name": planogram.name}]
+    assert scanner_props["snapshot"]["planograms"] == [{"pk": planogram.pk, "name": planogram.name}]
 
 
 @pytest.mark.parametrize("store_id", [None, "", "abc", "999999", "99999999999999999999"])
-def test_scanner_without_a_known_store_offers_no_planograms(
+def test_scanner_without_a_known_store_has_no_snapshot(
     logged_in_client: Client, planogram: Planogram, store_id: str | None
 ) -> None:
     response = open_scanner(logged_in_client, store_id)
@@ -785,4 +786,116 @@ def test_scanner_without_a_known_store_offers_no_planograms(
     assert response.status_code == 200
     scanner_props = json.loads(response.content)["props"]
     assert scanner_props["store"] is None
-    assert scanner_props["planograms"] == []
+    assert scanner_props["snapshot"] is None
+
+
+def refresh_snapshot(client: Client, store_id: int) -> Any:
+    return client.get(
+        reverse("product_locator:get_home_location_snapshot", args=[store_id]),
+        headers={"accept": "application/json"},
+    )
+
+
+def test_snapshot_holds_every_product_with_only_the_stores_home_locations(
+    logged_in_client: Client, older_product: Product, store: Store
+) -> None:
+    ended_planogram = Planogram.objects.create(
+        name="Ended", store=store, date_end=timezone.localdate() - timedelta(days=1)
+    )
+    other_store_planogram = Planogram.objects.create(
+        name="Elsewhere", store=Store.objects.create(name="T2000")
+    )
+    older_product.home_locations.add(
+        HomeLocation.objects.create(name="B2", planogram=ended_planogram)
+    )
+    unplaced_product = Product.objects.create(upc=NEWER_UPC, name="Unplaced Card")
+    unplaced_product.home_locations.add(
+        HomeLocation.objects.create(name="Z9", planogram=other_store_planogram)
+    )
+
+    response = refresh_snapshot(logged_in_client, store.pk)
+
+    assert response.status_code == 200
+    home_locations_by_upc = {
+        product["upc"]: {
+            (location["name"], location["planogram"]["is_outdated"])
+            for location in product["home_locations"]
+        }
+        for product in response.json()["snapshot"]["products"]
+    }
+    assert home_locations_by_upc == {OLDER_UPC: {("A1", False), ("B2", True)}, NEWER_UPC: set()}
+
+
+def test_snapshot_refresh_matches_the_one_the_scanner_opens_with(
+    logged_in_client: Client, older_product: Product, store: Store
+) -> None:
+    opened_snapshot = json.loads(open_scanner(logged_in_client, str(store.pk)).content)["props"][
+        "snapshot"
+    ]
+    refreshed_snapshot = refresh_snapshot(logged_in_client, store.pk).json()["snapshot"]
+
+    assert refreshed_snapshot.pop("taken_at_ms") >= opened_snapshot.pop("taken_at_ms")
+    assert refreshed_snapshot == opened_snapshot
+
+
+def test_snapshot_query_count_does_not_grow_with_products(
+    logged_in_client: Client,
+    planogram: Planogram,
+    store: Store,
+    django_assert_max_num_queries: Any,
+) -> None:
+    for index, upc in enumerate([OLDER_UPC, NEWER_UPC, "111111111117", "222222222224"], start=1):
+        product = Product.objects.create(upc=upc, name=f"Card {index}")
+        product.home_locations.add(
+            HomeLocation.objects.create(name=f"A{index}", planogram=planogram)
+        )
+
+    # Session, user, store, products, home locations and planograms
+    with django_assert_max_num_queries(6):
+        refresh_snapshot(logged_in_client, store.pk)
+
+
+def test_snapshot_returns_404_for_a_missing_store(logged_in_client: Client, store: Store) -> None:
+    missing_store_id = store.pk + 1000
+
+    error_messages = get_error_messages(refresh_snapshot(logged_in_client, missing_store_id), 404)
+
+    assert any(str(missing_store_id) in message for message in error_messages)
+
+
+def test_snapshot_requires_a_login(store: Store) -> None:
+    assert refresh_snapshot(Client(), store.pk).status_code == 403
+
+
+def get_replied_location_names(response: Any) -> set[str]:
+    assert response.status_code == 200
+    return {location["name"] for location in response.json()["product"]["home_locations"]}
+
+
+def test_assignment_replies_with_all_the_products_home_locations_at_the_store(
+    logged_in_client: Client, older_product: Product, planogram: Planogram, store: Store
+) -> None:
+    other_store_planogram = Planogram.objects.create(
+        name="Elsewhere", store=Store.objects.create(name="T2000")
+    )
+    older_product.home_locations.add(
+        HomeLocation.objects.create(name="Z9", planogram=other_store_planogram)
+    )
+
+    response = post_home_location_assignment(
+        logged_in_client, planogram.pk, store.pk, upc=OLDER_UPC, product_name="Ignored"
+    )
+
+    assert get_replied_location_names(response) == {"A1", "A15"}
+    assert response.json()["product"]["name"] == older_product.name
+
+
+def test_carryover_replies_with_all_the_products_home_locations_at_the_store(
+    logged_in_client: Client, older_product: Product, planogram: Planogram, store: Store
+) -> None:
+    newer_product = Product.objects.create(upc=NEWER_UPC, name="Newer Card")
+    newer_product.home_locations.add(HomeLocation.objects.create(name="C3", planogram=planogram))
+
+    response = post_carryover(logged_in_client, older_product.pk, [planogram], store)
+
+    assert get_replied_location_names(response) == {"A1", "C3"}

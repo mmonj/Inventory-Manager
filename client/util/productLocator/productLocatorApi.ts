@@ -20,6 +20,14 @@ export function createProductLocatorApi(csrfToken: string) {
       return fetchByReactivated<interfaces.IProductLocations>(lookupUrl, csrfToken, "GET");
     },
 
+    getHomeLocationSnapshot(storeId: number): ApiPromise<interfaces.IHomeLocationSnapshot> {
+      return fetchByReactivated<interfaces.IHomeLocationSnapshot>(
+        reverse("product_locator:get_home_location_snapshot", { store_id: storeId }),
+        csrfToken,
+        "GET"
+      );
+    },
+
     searchProductsByName(
       storeId: number,
       query: interfaces.IGetProductLocationsByNameRequest
@@ -42,9 +50,9 @@ export function createProductLocatorApi(csrfToken: string) {
       storeId: number,
       planogramId: number,
       body: interfaces.IAddNewProductLocationRequest
-    ): ApiPromise<interfaces.IHomeLocationUpdate> {
+    ): ApiPromise<interfaces.ISavedStoreProduct> {
       return fetchByReactivated<
-        interfaces.IHomeLocationUpdate,
+        interfaces.ISavedStoreProduct,
         interfaces.IAddNewProductLocationRequest
       >(
         reverse("product_locator:add_new_product_location", {
@@ -61,9 +69,9 @@ export function createProductLocatorApi(csrfToken: string) {
       storeId: number,
       olderProductId: number,
       body: interfaces.ICarryOverHomeLocationsRequest
-    ): ApiPromise<interfaces.IProductLocatorProduct> {
+    ): ApiPromise<interfaces.ISavedStoreProduct> {
       return fetchByReactivated<
-        interfaces.IProductLocatorProduct,
+        interfaces.ISavedStoreProduct,
         interfaces.ICarryOverHomeLocationsRequest
       >(
         reverse("product_locator:carry_over_home_locations", {

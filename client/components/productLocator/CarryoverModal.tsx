@@ -14,6 +14,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { useFetch } from "@client/hooks/useFetch";
 import { createProductLocatorApi } from "@client/util/productLocator/productLocatorApi";
 import { getPlanogramsFromHomeLocations } from "@client/util/productLocator/planogramUtil";
+import { TStoreProduct } from "@client/util/productLocator/productLookup";
 
 import { ErrorAlert } from "../ErrorAlert";
 import { LoadingSpinner } from "../LoadingSpinner";
@@ -27,12 +28,12 @@ interface Props {
   initialSearchText: string;
   storeId: number;
   onHide: () => void;
-  onSuccess: () => void;
+  onSuccess: (savedProduct: TStoreProduct) => void;
 }
 
 export function CarryoverModal({ upc, initialSearchText, storeId, onHide, onSuccess }: Props) {
   const searchFetch = useFetch<interfaces.MatchingProducts>();
-  const carryoverFetch = useFetch<interfaces.IProductLocatorProduct>();
+  const carryoverFetch = useFetch<interfaces.ISavedStoreProduct>();
   const djangoContext = React.useContext(Context);
   const productLocatorApi = createProductLocatorApi(djangoContext.csrf_token);
 
@@ -91,14 +92,15 @@ export function CarryoverModal({ upc, initialSearchText, storeId, onHide, onSucc
 
   async function handleCarryoverSubmit(): Promise<void> {
     setIsSubmitErrorStale(false);
-    await carryoverFetch.fetchData(
-      () =>
-        productLocatorApi.carryOverHomeLocations(storeId, olderProduct!.pk, {
-          upc,
-          planogram_ids: tickedPlanogramIds,
-        }),
-      onSuccess
+    const [isSaved, reply] = await carryoverFetch.fetchData(() =>
+      productLocatorApi.carryOverHomeLocations(storeId, olderProduct!.pk, {
+        upc,
+        planogram_ids: tickedPlanogramIds,
+      })
     );
+    if (isSaved) {
+      onSuccess(reply.product);
+    }
   }
 
   return (

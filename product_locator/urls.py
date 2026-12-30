@@ -23,6 +23,11 @@ ajax = [
         name="get_product_location",
     ),
     path(
+        "ajax/get_home_location_snapshot/<int:store_id>/",
+        ajax_views.get_home_location_snapshot,
+        name="get_home_location_snapshot",
+    ),
+    path(
         "ajax/get_product_locations_by_name/<int:store_id>/",
         ajax_views.get_product_locations_by_name,
         name="get_product_locations_by_name",

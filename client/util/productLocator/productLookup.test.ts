@@ -1,382 +1,265 @@
 import { describe, expect, it } from "vitest";
 
-import { TProductLookup, createProductLookup, isAssignableLookup } from "./productLookup";
+import { FetchError } from "@client/util/commonUtil";
 
-const UPC_A = "111111111111";
-const UPC_B = "222222222222";
+import { THomeLocationSnapshot, TStoreProduct, createProductLookup } from "./productLookup";
 
-describe("isAssignableLookup", () => {
-  it.each<[TProductLookup, boolean]>([
-    [{ status: "idle" }, false],
-    [{ status: "loading", upc: UPC_A }, false],
-    [{ status: "found", upc: UPC_A, product: { upc: UPC_A } as never }, true],
-    [{ status: "not-found", upc: UPC_A, errorMessages: ["Not found"] }, true],
-    [{ status: "failed", upc: UPC_A, errorMessages: ["Server error"] }, false],
-  ])("%o is %s", (lookup, isAssignable) => {
-    expect(isAssignableLookup(lookup)).toBe(isAssignable);
-  });
-});
+const PLACED_UPC = "036000291452";
+const UNPLACED_UPC = "012345678905";
+const UNKNOWN_UPC = "111111111117";
 
-function foundReply(upc: string): Response {
-  return new Response(
-    JSON.stringify({ product: { upc, name: `Card ${upc}`, home_locations: [] } })
-  );
-}
-
-function notFoundReply(upc: string): Response {
-  return new Response(JSON.stringify({ detail: `Product with UPC ${upc} not found` }), {
-    status: 404,
-  });
-}
-
-function failedReply(errorMessage: string): Response {
-  return new Response(JSON.stringify([errorMessage]), { status: 400 });
-}
-
-interface IPendingReply {
-  resolve: (reply: Response) => void;
-  reject: (error: Error) => void;
-}
-
-// Replies are resolved by hand, so a test can make them arrive in any order
-function createFakeLookup() {
-  const pendingReplies: IPendingReply[] = [];
-
+function createStoreProduct(upc: string, locationNames: string[] = []): TStoreProduct {
   return {
-    pendingReplies,
-    lookUp: () =>
-      new Promise<Response>((resolve, reject) => {
-        pendingReplies.push({ resolve, reject });
-      }),
+    upc,
+    name: `Card ${upc}`,
+    home_locations: locationNames.map((name, index) => ({
+      pk: index + 1,
+      name,
+      planogram: {
+        name: "Inline",
+        is_outdated: false,
+        plano_type_info: { value: "regular", label: "Regular Planogram" },
+      },
+    })),
   };
 }
 
-// A reply takes several microtasks to work through, so give an ignored one time to finish
-function repliesSettled(): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve));
+function createSnapshot(overrides: Partial<THomeLocationSnapshot> = {}): THomeLocationSnapshot {
+  return {
+    taken_at_ms: 1000,
+    products: [createStoreProduct(PLACED_UPC, ["A1"]), createStoreProduct(UNPLACED_UPC)],
+    planograms: [{ pk: 1, name: "Inline" }],
+    ...overrides,
+  };
 }
 
-describe("createProductLookup", () => {
-  it("starts idle", () => {
-    const productLookup = createProductLookup(createFakeLookup().lookUp);
+// Downloads are settled by hand, so a test can act while one is still on its way
+interface IPendingDownload {
+  resolve: (snapshot: THomeLocationSnapshot) => void;
+  reject: (error: Error) => void;
+}
 
-    expect(productLookup.getLookup()).toEqual({ status: "idle" });
+function createScanner() {
+  const downloads: IPendingDownload[] = [];
+  const productLookup = createProductLookup(
+    createSnapshot(),
+    () =>
+      new Promise((resolve, reject) => {
+        downloads.push({ resolve, reject });
+      })
+  );
+
+  return { productLookup, downloads, getLookup: () => productLookup.getState().lookup };
+}
+
+describe("submitScan", () => {
+  it("has no lookup before the first scan", () => {
+    expect(createScanner().getLookup()).toEqual({ status: "idle" });
   });
 
-  it("is loading until the reply arrives, then found", async () => {
-    const { lookUp, pendingReplies } = createFakeLookup();
-    const productLookup = createProductLookup(lookUp);
+  it("finds a product with its home locations straight away", () => {
+    const { productLookup, getLookup } = createScanner();
 
-    void productLookup.submitScan(UPC_A);
-    expect(productLookup.getLookup()).toEqual({ status: "loading", upc: UPC_A });
+    productLookup.submitScan(PLACED_UPC);
 
-    pendingReplies[0].resolve(foundReply(UPC_A));
-    await repliesSettled();
-
-    expect(productLookup.getLookup()).toMatchObject({
+    expect(getLookup()).toMatchObject({
       status: "found",
-      upc: UPC_A,
-      product: { name: `Card ${UPC_A}` },
+      upc: PLACED_UPC,
+      product: { name: `Card ${PLACED_UPC}`, home_locations: [{ name: "A1" }] },
     });
   });
 
-  it("is not found on a 404", async () => {
-    const { lookUp, pendingReplies } = createFakeLookup();
-    const productLookup = createProductLookup(lookUp);
+  it("finds a product that has no home location at the store", () => {
+    const { productLookup, getLookup } = createScanner();
 
-    void productLookup.submitScan(UPC_A);
-    pendingReplies[0].resolve(notFoundReply(UPC_A));
-    await repliesSettled();
+    productLookup.submitScan(UNPLACED_UPC);
 
-    expect(productLookup.getLookup()).toEqual({
-      status: "not-found",
-      upc: UPC_A,
-      errorMessages: [`Product with UPC ${UPC_A} not found`],
+    expect(getLookup()).toMatchObject({ status: "found", product: { home_locations: [] } });
+  });
+
+  it("is not found for a valid UPC that no product has", () => {
+    const { productLookup, getLookup } = createScanner();
+
+    productLookup.submitScan(UNKNOWN_UPC);
+
+    expect(getLookup()).toMatchObject({ status: "not-found", upc: UNKNOWN_UPC });
+  });
+
+  it.each([
+    ["a wrong check digit", "012345678900"],
+    ["too few digits", "01234567890"],
+    ["too many digits", "0123456789050"],
+    ["a character that isn't a digit", "01234/678905"],
+  ])("is invalid for a UPC with %s", (_description, upc) => {
+    const { productLookup, getLookup } = createScanner();
+
+    productLookup.submitScan(upc);
+
+    expect(getLookup()).toMatchObject({ status: "invalid", upc });
+  });
+
+  it("never asks the server", () => {
+    const { productLookup, downloads } = createScanner();
+
+    productLookup.submitScan(PLACED_UPC);
+    productLookup.submitScan(UNKNOWN_UPC);
+
+    expect(downloads).toHaveLength(0);
+  });
+});
+
+describe("pausing scans", () => {
+  it("drops a scan made while paused, without replaying it on resume", () => {
+    const { productLookup, getLookup } = createScanner();
+    productLookup.submitScan(PLACED_UPC);
+
+    productLookup.pauseScans();
+    productLookup.submitScan(UNKNOWN_UPC);
+    productLookup.resumeScans();
+
+    expect(getLookup()).toMatchObject({ status: "found", upc: PLACED_UPC });
+
+    productLookup.submitScan(UNKNOWN_UPC);
+
+    expect(getLookup()).toMatchObject({ status: "not-found", upc: UNKNOWN_UPC });
+  });
+});
+
+describe("recordSavedProduct", () => {
+  it("updates the product on screen, even while scans are paused", () => {
+    const { productLookup, getLookup } = createScanner();
+    productLookup.submitScan(UNKNOWN_UPC);
+    productLookup.pauseScans();
+
+    productLookup.recordSavedProduct(createStoreProduct(UNKNOWN_UPC, ["B2"]));
+
+    expect(getLookup()).toMatchObject({
+      status: "found",
+      product: { home_locations: [{ name: "B2" }] },
     });
   });
 
-  it("is failed with the server's messages on any other error status", async () => {
-    const { lookUp, pendingReplies } = createFakeLookup();
-    const productLookup = createProductLookup(lookUp);
+  it("is there for a later scan, and leaves another product on screen alone", () => {
+    const { productLookup, getLookup } = createScanner();
+    productLookup.submitScan(PLACED_UPC);
 
-    void productLookup.submitScan(UPC_A);
-    pendingReplies[0].resolve(failedReply("Invalid UPC"));
-    await repliesSettled();
+    productLookup.recordSavedProduct(createStoreProduct(UNPLACED_UPC, ["B2"]));
+    expect(getLookup()).toMatchObject({ upc: PLACED_UPC });
 
-    expect(productLookup.getLookup()).toEqual({
-      status: "failed",
-      upc: UPC_A,
-      errorMessages: ["Invalid UPC"],
-    });
+    productLookup.submitScan(UNPLACED_UPC);
+    expect(getLookup()).toMatchObject({ product: { home_locations: [{ name: "B2" }] } });
   });
 
-  it("is failed with the error's message when the request throws", async () => {
-    const { lookUp, pendingReplies } = createFakeLookup();
-    const productLookup = createProductLookup(lookUp);
+  it("doesn't make the snapshot any newer", () => {
+    const { productLookup } = createScanner();
 
-    void productLookup.submitScan(UPC_A);
-    pendingReplies[0].reject(new Error("Failed to fetch"));
-    await repliesSettled();
+    productLookup.recordSavedProduct(createStoreProduct(UNPLACED_UPC, ["B2"]));
 
-    expect(productLookup.getLookup()).toEqual({
-      status: "failed",
-      upc: UPC_A,
-      errorMessages: ["Failed to fetch"],
-    });
+    expect(productLookup.getState().takenAtMs).toBe(1000);
+  });
+});
+
+describe("refreshSnapshot", () => {
+  const newSnapshot = createSnapshot({
+    taken_at_ms: 2000,
+    products: [createStoreProduct(PLACED_UPC, ["C3"])],
+    planograms: [{ pk: 2, name: "Valentine's" }],
   });
 
-  describe("latest scan wins", () => {
-    async function scanBothThenReply(earlierReply: Response, latestReply: Response) {
-      const { lookUp, pendingReplies } = createFakeLookup();
-      const productLookup = createProductLookup(lookUp);
+  it("keeps answering from the old snapshot until the new one arrives", async () => {
+    const { productLookup, downloads, getLookup } = createScanner();
 
-      void productLookup.submitScan(UPC_A);
-      void productLookup.submitScan(UPC_B);
-      pendingReplies[1].resolve(latestReply);
-      await repliesSettled();
-      pendingReplies[0].resolve(earlierReply);
-      await repliesSettled();
+    const refresh = productLookup.refreshSnapshot();
+    productLookup.submitScan(PLACED_UPC);
 
-      return productLookup.getLookup();
-    }
+    expect(productLookup.getState()).toMatchObject({ isRefreshing: true, takenAtMs: 1000 });
+    expect(getLookup()).toMatchObject({ product: { home_locations: [{ name: "A1" }] } });
 
-    it("ignores a late found reply after a found scan", async () => {
-      const lookup = await scanBothThenReply(foundReply(UPC_A), foundReply(UPC_B));
+    downloads[0].resolve(newSnapshot);
+    await refresh;
 
-      expect(lookup).toMatchObject({
-        status: "found",
-        upc: UPC_B,
-        product: { name: `Card ${UPC_B}` },
-      });
+    expect(productLookup.getState()).toMatchObject({
+      isRefreshing: false,
+      takenAtMs: 2000,
+      planograms: [{ name: "Valentine's" }],
     });
-
-    it("ignores a late found reply after a not found scan", async () => {
-      const lookup = await scanBothThenReply(foundReply(UPC_A), notFoundReply(UPC_B));
-
-      expect(lookup).toMatchObject({ status: "not-found", upc: UPC_B });
-    });
-
-    it("ignores a late 404 after a found scan", async () => {
-      const lookup = await scanBothThenReply(notFoundReply(UPC_A), foundReply(UPC_B));
-
-      expect(lookup).toMatchObject({ status: "found", upc: UPC_B });
-    });
-
-    it("ignores a late failure after a found scan", async () => {
-      const lookup = await scanBothThenReply(failedReply("Server error"), foundReply(UPC_B));
-
-      expect(lookup).toMatchObject({ status: "found", upc: UPC_B });
-    });
-
-    it("ignores a late request error", async () => {
-      const { lookUp, pendingReplies } = createFakeLookup();
-      const productLookup = createProductLookup(lookUp);
-
-      void productLookup.submitScan(UPC_A);
-      void productLookup.submitScan(UPC_B);
-      pendingReplies[1].resolve(foundReply(UPC_B));
-      await repliesSettled();
-      pendingReplies[0].reject(new Error("Failed to fetch"));
-      await repliesSettled();
-
-      expect(productLookup.getLookup()).toMatchObject({ status: "found", upc: UPC_B });
-    });
-
-    it("stays loading when an older reply arrives before the latest one", async () => {
-      const { lookUp, pendingReplies } = createFakeLookup();
-      const productLookup = createProductLookup(lookUp);
-
-      void productLookup.submitScan(UPC_A);
-      void productLookup.submitScan(UPC_B);
-      pendingReplies[0].resolve(foundReply(UPC_A));
-      await repliesSettled();
-
-      expect(productLookup.getLookup()).toEqual({ status: "loading", upc: UPC_B });
-
-      pendingReplies[1].resolve(foundReply(UPC_B));
-      await repliesSettled();
-
-      expect(productLookup.getLookup()).toMatchObject({ status: "found", upc: UPC_B });
-    });
-
-    it("counts only the later request when the same UPC is rescanned", async () => {
-      const { lookUp, pendingReplies } = createFakeLookup();
-      const productLookup = createProductLookup(lookUp);
-
-      void productLookup.submitScan(UPC_A);
-      void productLookup.submitScan(UPC_A);
-      pendingReplies[0].resolve(failedReply("Server error"));
-      await repliesSettled();
-
-      expect(productLookup.getLookup()).toEqual({ status: "loading", upc: UPC_A });
-
-      pendingReplies[1].resolve(foundReply(UPC_A));
-      await repliesSettled();
-
-      expect(productLookup.getLookup()).toMatchObject({ status: "found", upc: UPC_A });
-    });
+    expect(getLookup()).toMatchObject({ product: { home_locations: [{ name: "C3" }] } });
   });
 
-  describe("refresh", () => {
-    it("retries the current UPC after a failure", async () => {
-      const { lookUp, pendingReplies } = createFakeLookup();
-      const productLookup = createProductLookup(lookUp);
+  it("keeps the old snapshot when it fails, and can be tried again", async () => {
+    const { productLookup, downloads, getLookup } = createScanner();
+    productLookup.submitScan(PLACED_UPC);
 
-      void productLookup.submitScan(UPC_A);
-      pendingReplies[0].resolve(failedReply("Server error"));
-      await repliesSettled();
+    const failedRefresh = productLookup.refreshSnapshot();
+    downloads[0].reject(new FetchError(["Failed to fetch"]));
+    await failedRefresh;
 
-      void productLookup.refresh(UPC_A);
-      expect(productLookup.getLookup()).toEqual({ status: "loading", upc: UPC_A });
-
-      pendingReplies[1].resolve(foundReply(UPC_A));
-      await repliesSettled();
-
-      expect(productLookup.getLookup()).toMatchObject({ status: "found", upc: UPC_A });
+    expect(productLookup.getState()).toMatchObject({
+      isRefreshing: false,
+      takenAtMs: 1000,
+      refreshErrorMessages: ["Failed to fetch"],
     });
+    expect(getLookup()).toMatchObject({ product: { home_locations: [{ name: "A1" }] } });
 
-    it("beats a reply that was still on its way", async () => {
-      const { lookUp, pendingReplies } = createFakeLookup();
-      const productLookup = createProductLookup(lookUp);
+    const retriedRefresh = productLookup.refreshSnapshot();
+    expect(productLookup.getState().refreshErrorMessages).toEqual([]);
+    downloads[1].resolve(newSnapshot);
+    await retriedRefresh;
 
-      void productLookup.submitScan(UPC_A);
-      void productLookup.refresh(UPC_A);
-      pendingReplies[1].resolve(foundReply(UPC_A));
-      await repliesSettled();
-      pendingReplies[0].resolve(failedReply("Server error"));
-      await repliesSettled();
-
-      expect(productLookup.getLookup()).toMatchObject({ status: "found", upc: UPC_A });
-    });
-
-    it("does nothing once the rep has scanned a different UPC", () => {
-      const { lookUp, pendingReplies } = createFakeLookup();
-      const productLookup = createProductLookup(lookUp);
-
-      void productLookup.submitScan(UPC_A);
-      void productLookup.submitScan(UPC_B);
-      void productLookup.refresh(UPC_A);
-
-      expect(productLookup.getLookup()).toEqual({ status: "loading", upc: UPC_B });
-      expect(pendingReplies).toHaveLength(2);
-    });
+    expect(productLookup.getState().takenAtMs).toBe(2000);
   });
 
-  describe("pausing scans", () => {
-    it("drops a scan made while paused", () => {
-      const { lookUp, pendingReplies } = createFakeLookup();
-      const productLookup = createProductLookup(lookUp);
+  it("keeps a product saved while the new snapshot was on its way", async () => {
+    const { productLookup, downloads, getLookup } = createScanner();
+    productLookup.submitScan(UNKNOWN_UPC);
 
-      productLookup.pauseScans();
-      void productLookup.submitScan(UPC_A);
+    const refresh = productLookup.refreshSnapshot();
+    productLookup.recordSavedProduct(createStoreProduct(UNKNOWN_UPC, ["B2"]));
+    downloads[0].resolve(newSnapshot);
+    await refresh;
 
-      expect(productLookup.getLookup()).toEqual({ status: "idle" });
-      expect(pendingReplies).toHaveLength(0);
-    });
-
-    it("leaves the current lookup alone when a scan is dropped", async () => {
-      const { lookUp, pendingReplies } = createFakeLookup();
-      const productLookup = createProductLookup(lookUp);
-      void productLookup.submitScan(UPC_A);
-      pendingReplies[0].resolve(foundReply(UPC_A));
-      await repliesSettled();
-
-      productLookup.pauseScans();
-      void productLookup.submitScan(UPC_B);
-
-      expect(productLookup.getLookup()).toMatchObject({ status: "found", upc: UPC_A });
-    });
-
-    it("doesn't replay a dropped scan on resume", async () => {
-      const { lookUp, pendingReplies } = createFakeLookup();
-      const productLookup = createProductLookup(lookUp);
-
-      productLookup.pauseScans();
-      void productLookup.submitScan(UPC_A);
-      productLookup.resumeScans();
-      await repliesSettled();
-
-      expect(productLookup.getLookup()).toEqual({ status: "idle" });
-      expect(pendingReplies).toHaveLength(0);
-    });
-
-    it("takes scans again after resuming", () => {
-      const { lookUp } = createFakeLookup();
-      const productLookup = createProductLookup(lookUp);
-
-      productLookup.pauseScans();
-      productLookup.resumeScans();
-      void productLookup.submitScan(UPC_A);
-
-      expect(productLookup.getLookup()).toEqual({ status: "loading", upc: UPC_A });
-    });
-
-    it("still runs a refresh while paused", async () => {
-      const { lookUp, pendingReplies } = createFakeLookup();
-      const productLookup = createProductLookup(lookUp);
-      void productLookup.submitScan(UPC_A);
-      pendingReplies[0].resolve(notFoundReply(UPC_A));
-      await repliesSettled();
-
-      productLookup.pauseScans();
-      void productLookup.refresh(UPC_A);
-      pendingReplies[1].resolve(foundReply(UPC_A));
-      await repliesSettled();
-
-      expect(productLookup.getLookup()).toMatchObject({ status: "found", upc: UPC_A });
-    });
-
-    it("still accepts a reply that was on its way when paused", async () => {
-      const { lookUp, pendingReplies } = createFakeLookup();
-      const productLookup = createProductLookup(lookUp);
-      void productLookup.submitScan(UPC_A);
-
-      productLookup.pauseScans();
-      pendingReplies[0].resolve(foundReply(UPC_A));
-      await repliesSettled();
-
-      expect(productLookup.getLookup()).toMatchObject({ status: "found", upc: UPC_A });
-    });
+    expect(getLookup()).toMatchObject({ product: { home_locations: [{ name: "B2" }] } });
   });
 
-  describe("subscribe", () => {
-    it("notifies listeners of every change until unsubscribed", async () => {
-      const { lookUp, pendingReplies } = createFakeLookup();
-      const productLookup = createProductLookup(lookUp);
-      const seenStatuses: string[] = [];
-      const unsubscribe = productLookup.subscribe(() => {
-        seenStatuses.push(productLookup.getLookup().status);
-      });
+  it("replaces a product that was saved before it started", async () => {
+    const { productLookup, downloads, getLookup } = createScanner();
+    productLookup.recordSavedProduct(createStoreProduct(PLACED_UPC, ["A1", "B2"]));
+    productLookup.submitScan(PLACED_UPC);
 
-      void productLookup.submitScan(UPC_A);
-      pendingReplies[0].resolve(foundReply(UPC_A));
-      await repliesSettled();
-      unsubscribe();
-      void productLookup.submitScan(UPC_B);
+    const refresh = productLookup.refreshSnapshot();
+    downloads[0].resolve(newSnapshot);
+    await refresh;
 
-      expect(seenStatuses).toEqual(["loading", "found"]);
-    });
+    expect(getLookup()).toMatchObject({ product: { home_locations: [{ name: "C3" }] } });
+  });
 
-    it("doesn't notify listeners of an ignored reply", async () => {
-      const { lookUp, pendingReplies } = createFakeLookup();
-      const productLookup = createProductLookup(lookUp);
-      void productLookup.submitScan(UPC_A);
-      void productLookup.submitScan(UPC_B);
-      const seenStatuses: string[] = [];
-      productLookup.subscribe(() => {
-        seenStatuses.push(productLookup.getLookup().status);
-      });
+  it("downloads once when asked again while already refreshing", () => {
+    const { productLookup, downloads } = createScanner();
 
-      pendingReplies[0].resolve(foundReply(UPC_A));
-      await repliesSettled();
+    void productLookup.refreshSnapshot();
+    void productLookup.refreshSnapshot();
 
-      expect(seenStatuses).toEqual([]);
-    });
+    expect(downloads).toHaveLength(1);
+  });
+});
 
-    it("keeps the same lookup object between changes", () => {
-      const productLookup = createProductLookup(createFakeLookup().lookUp);
+describe("subscribe", () => {
+  it("notifies listeners of each change until unsubscribed", () => {
+    const { productLookup, getLookup } = createScanner();
+    const seenStatuses: string[] = [];
+    const unsubscribe = productLookup.subscribe(() => seenStatuses.push(getLookup().status));
 
-      expect(productLookup.getLookup()).toBe(productLookup.getLookup());
-    });
+    productLookup.submitScan(PLACED_UPC);
+    productLookup.submitScan(UNKNOWN_UPC);
+    unsubscribe();
+    productLookup.submitScan(PLACED_UPC);
+
+    expect(seenStatuses).toEqual(["found", "not-found"]);
+  });
+
+  it("keeps the same state object between changes", () => {
+    const { productLookup } = createScanner();
+
+    expect(productLookup.getState()).toBe(productLookup.getState());
   });
 });

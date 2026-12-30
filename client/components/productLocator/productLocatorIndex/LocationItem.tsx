@@ -1,12 +1,12 @@
 import React from "react";
 import Badge from "react-bootstrap/Badge";
 
-import { interfaces } from "@reactivated";
-
 import classNames from "classnames";
 
+import { TStoreProduct } from "@client/util/productLocator/productLookup";
+
 type LocationItemProps = {
-  location: interfaces.IProductLocations["product"]["home_locations"][number];
+  location: TStoreProduct["home_locations"][number];
   locationType?: "outdated" | "current";
 };
 

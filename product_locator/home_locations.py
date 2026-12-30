@@ -3,6 +3,7 @@ from typing import NamedTuple
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models import Prefetch, QuerySet
 
 from server.utils.typedefs import TFailure, TResult, TSuccess
 
@@ -16,6 +17,20 @@ logger = logging.getLogger("main_logger")
 class TPlacement(NamedTuple):
     location_name: str
     product: Product
+
+
+def get_store_products(store: Store) -> QuerySet[Product]:
+    """
+    Every product, each with only its home locations at the store.
+    """
+    return Product.objects.prefetch_related(
+        Prefetch(
+            "home_locations",
+            queryset=HomeLocation.objects.filter(planogram__store=store)
+            .select_related("planogram")
+            .order_by("-planogram__date_start"),
+        )
+    )
 
 
 def find_or_create_product(upc: str, name: str = "") -> TResult[Product, list[str]]:

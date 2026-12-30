@@ -1,8 +1,8 @@
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 from reactivated import Pick, interface
 
-from ..models import HomeLocation, Planogram, PlanogramUpdate, Product, ProductScanAudit
+from ..models import Planogram, PlanogramUpdate, Product, ProductScanAudit
 
 
 @interface
@@ -28,19 +28,38 @@ class MatchingProducts(NamedTuple):
     ]
 
 
-@interface
-class IHomeLocationUpdate(NamedTuple):
-    home_location: Pick[
-        HomeLocation,
-        "pk",
+# A product with only its home locations at one store
+TStoreProduct = Pick[
+    Product,
+    Literal[
+        "upc",
         "name",
-        "planogram.pk",
-        "planogram.name",
-        "planogram.date_start",
-        "planogram.date_end",
-        "planogram.is_outdated",
-        "planogram.plano_type_info",
-    ]
+        "home_locations.pk",
+        "home_locations.name",
+        "home_locations.planogram.name",
+        "home_locations.planogram.is_outdated",
+        "home_locations.planogram.plano_type_info",
+    ],
+]
+
+
+class THomeLocationSnapshot(NamedTuple):
+    # Milliseconds since the epoch, as JS counts them
+    taken_at_ms: int
+    # Every product, so a UPC with no product can be told apart from one with no home location here
+    products: list[TStoreProduct]
+    # The store's current planograms, newest first
+    planograms: list[Pick[Planogram, "pk", "name"]]
+
+
+@interface
+class IHomeLocationSnapshot(NamedTuple):
+    snapshot: THomeLocationSnapshot
+
+
+@interface
+class ISavedStoreProduct(NamedTuple):
+    product: TStoreProduct
 
 
 @interface

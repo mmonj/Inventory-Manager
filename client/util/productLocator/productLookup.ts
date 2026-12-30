@@ -1,41 +1,29 @@
 import { interfaces } from "@reactivated";
 
-import { ApiResponse, IHttpError, TNotFoundErrorList } from "@client/types";
-import { getFailureMessages } from "@client/util/commonUtil";
+import { getErrorMessages } from "@client/util/commonUtil";
+import { getUpcProblem } from "@client/util/productLocator/upcUtil";
+
+export type THomeLocationSnapshot = interfaces.IHomeLocationSnapshot["snapshot"];
+export type TStoreProduct = THomeLocationSnapshot["products"][number];
 
 export type TProductLookup =
   | { status: "idle" }
-  | { status: "loading"; upc: string }
-  | { status: "found"; upc: string; product: interfaces.IProductLocations["product"] }
-  | { status: "not-found"; upc: string; errorMessages: string[] }
-  | { status: "failed"; upc: string; errorMessages: string[] };
-
-type TStartedProductLookup = Exclude<TProductLookup, { status: "idle" }>;
+  | { status: "found"; upc: string; product: TStoreProduct }
+  | { status: "not-found"; upc: string; errorMessage: string }
+  | { status: "invalid"; upc: string; errorMessage: string };
 
 export type TAssignableProductLookup = Extract<TProductLookup, { status: "found" | "not-found" }>;
 
-type TLookUpProduct = (upc: string) => Promise<ApiResponse<interfaces.IProductLocations>>;
+interface IProductLookupState {
+  lookup: TProductLookup;
+  takenAtMs: number;
+  planograms: THomeLocationSnapshot["planograms"];
+  isRefreshing: boolean;
+  refreshErrorMessages: string[];
+}
 
-async function resolveLookup(
-  upc: string,
-  lookUpProduct: TLookUpProduct
-): Promise<TStartedProductLookup> {
-  try {
-    const reply = await lookUpProduct(upc);
-    if (reply.ok) {
-      const { product } = await reply.json();
-      return { status: "found", upc, product };
-    }
-
-    // A 404 is the only failure that means a new UPC
-    const status = reply.status === 404 ? "not-found" : "failed";
-    const errorMessages = await getFailureMessages(
-      reply as unknown as ApiResponse<IHttpError | TNotFoundErrorList>
-    );
-    return { status, upc, errorMessages };
-  } catch (error) {
-    return { status: "failed", upc, errorMessages: await getFailureMessages(error as Error) };
-  }
+function mapByUpc(products: TStoreProduct[]): Map<string, TStoreProduct> {
+  return new Map(products.map((product) => [product.upc, product]));
 }
 
 /** The lookup settled whether the Product exists, so a Home Location Assignment can start from it. */
@@ -44,41 +32,57 @@ export function isAssignableLookup(lookup: TProductLookup): lookup is TAssignabl
 }
 
 /**
- * Resolves scanned UPCs to one Product Lookup, where only the latest scan counts. Older replies are
- * ignored rather than aborted, since lookups are read-only and letting one finish costs nothing.
+ * Resolves scanned UPCs from a Home Location Snapshot, so scanning works without signal. The server
+ * is only asked when the rep refreshes the snapshot. `downloadSnapshot` rejects when that fails.
  */
-export function createProductLookup(lookUpProduct: TLookUpProduct) {
-  let lookup: TProductLookup = { status: "idle" };
-  let currentLookupId = 0;
+export function createProductLookup(
+  openingSnapshot: THomeLocationSnapshot,
+  downloadSnapshot: () => Promise<THomeLocationSnapshot>
+) {
+  let productsByUpc = mapByUpc(openingSnapshot.products);
+  // A snapshot on its way may have been taken before these were saved
+  let productsSavedDuringRefresh: TStoreProduct[] = [];
   let areScansPaused = false;
+  let state: IProductLookupState = {
+    lookup: { status: "idle" },
+    takenAtMs: openingSnapshot.taken_at_ms,
+    planograms: openingSnapshot.planograms,
+    isRefreshing: false,
+    refreshErrorMessages: [],
+  };
   const listeners = new Set<() => void>();
 
-  function setLookup(newLookup: TProductLookup): void {
-    lookup = newLookup;
+  function updateState(changes: Partial<IProductLookupState>): void {
+    state = { ...state, ...changes };
     listeners.forEach((listener) => listener());
   }
 
-  async function runLookup(upc: string): Promise<void> {
-    currentLookupId += 1;
-    const lookupId = currentLookupId;
-    setLookup({ status: "loading", upc });
-
-    const resolvedLookup = await resolveLookup(upc, lookUpProduct);
-    if (lookupId === currentLookupId) {
-      setLookup(resolvedLookup);
+  function lookUp(upc: string): TProductLookup {
+    const upcProblem = getUpcProblem(upc);
+    if (upcProblem !== null) {
+      return { status: "invalid", upc, errorMessage: upcProblem };
     }
+
+    const product = productsByUpc.get(upc);
+    return product === undefined
+      ? { status: "not-found", upc, errorMessage: `Product with UPC ${upc} not found` }
+      : { status: "found", upc, product };
+  }
+
+  function repeatLookup(): TProductLookup {
+    return state.lookup.status === "idle" ? state.lookup : lookUp(state.lookup.upc);
   }
 
   return {
-    getLookup: (): TProductLookup => lookup,
+    getState: (): IProductLookupState => state,
     subscribe: (listener: () => void): (() => void) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
     /** Looks up a scanned UPC. A scan made while paused is dropped, not queued. */
-    submitScan: async (upc: string): Promise<void> => {
+    submitScan: (upc: string): void => {
       if (!areScansPaused) {
-        await runLookup(upc);
+        updateState({ lookup: lookUp(upc) });
       }
     },
     pauseScans: (): void => {
@@ -87,13 +91,35 @@ export function createProductLookup(lookUpProduct: TLookUpProduct) {
     resumeScans: (): void => {
       areScansPaused = false;
     },
-    /**
-     * Re-runs the lookup for `upc`, unless the rep has since scanned a different UPC. This is a
-     * direct lookup, so it still runs while scans are paused.
-     */
-    refresh: async (upc: string): Promise<void> => {
-      if (lookup.status !== "idle" && lookup.upc === upc) {
-        await runLookup(upc);
+    /** Puts a Product the server just saved into the snapshot, without making the snapshot newer. */
+    recordSavedProduct: (product: TStoreProduct): void => {
+      productsByUpc.set(product.upc, product);
+      if (state.isRefreshing) {
+        productsSavedDuringRefresh.push(product);
+      }
+      updateState({ lookup: repeatLookup() });
+    },
+    /** Replaces the snapshot once a new one has fully arrived. A failure keeps the current one. */
+    refreshSnapshot: async (): Promise<void> => {
+      if (state.isRefreshing) return;
+
+      productsSavedDuringRefresh = [];
+      updateState({ isRefreshing: true, refreshErrorMessages: [] });
+
+      try {
+        const newSnapshot = await downloadSnapshot();
+        productsByUpc = mapByUpc([...newSnapshot.products, ...productsSavedDuringRefresh]);
+        updateState({
+          lookup: repeatLookup(),
+          takenAtMs: newSnapshot.taken_at_ms,
+          planograms: newSnapshot.planograms,
+          isRefreshing: false,
+        });
+      } catch (error) {
+        updateState({
+          isRefreshing: false,
+          refreshErrorMessages: getErrorMessages(error as Error),
+        });
       }
     },
   };

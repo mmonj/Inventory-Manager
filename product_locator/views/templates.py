@@ -4,6 +4,7 @@ from reactivated import Pick, template
 
 from ..models import Planogram, ProductScanAudit, Store, TPlanogramUpdateStatus
 from ..types import TNewPlanoSnapshot, TOldPlanoSnapshot
+from .interfaces_response import THomeLocationSnapshot
 
 
 @template
@@ -15,8 +16,8 @@ class ProductLocatorIndex(NamedTuple):
 class ProductLocatorScanner(NamedTuple):
     stores: list[Pick[Store, "pk", "name"]]
     store: Pick[Store, "pk", "name"] | None
-    # The store's current planograms, newest first
-    planograms: list[Pick[Planogram, "pk", "name"]]
+    # Set whenever the store is
+    snapshot: THomeLocationSnapshot | None
 
 
 @template

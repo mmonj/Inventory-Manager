@@ -14,6 +14,7 @@ from server.utils.common import error_json_response, validate_structure
 from .. import home_locations, planogram_import, planogram_updates
 from ..models import HomeLocation, Planogram, PlanogramUpdate, Product, ProductScanAudit, Store
 from . import interfaces_response
+from .home_location_snapshot import take_home_location_snapshot
 from .interfaces_request import (
     IAddNewProductLocationRequest,
     IAddUpcToScanAuditRequest,
@@ -31,7 +32,8 @@ logger = logging.getLogger("main_logger")
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def get_product_location(request: DrfRequest, store_id: int, upc: str) -> HttpResponse:
-    if not Store.objects.filter(pk=store_id).exists():
+    store = Store.objects.filter(pk=store_id).first()
+    if store is None:
         return error_json_response([f"Store with ID {store_id} not found"], status=404)
 
     try:
@@ -39,23 +41,23 @@ def get_product_location(request: DrfRequest, store_id: int, upc: str) -> HttpRe
     except ValidationError as ex:
         return error_json_response(ex.messages, status=400)
 
-    product = (
-        Product.objects.prefetch_related(
-            Prefetch(
-                "home_locations",
-                queryset=HomeLocation.objects.filter(planogram__store__pk=store_id)
-                .select_related("planogram")
-                .order_by("-planogram__date_start"),
-            ),
-        )
-        .filter(upc=upc)
-        .first()
-    )
-
+    product = home_locations.get_store_products(store).filter(upc=upc).first()
     if product is None:
         return error_json_response([f"Product with UPC {upc} not found"], status=404)
 
     return interfaces_response.IProductLocations(product).render(request)
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def get_home_location_snapshot(request: DrfRequest, store_id: int) -> HttpResponse:
+    store = Store.objects.filter(pk=store_id).first()
+    if store is None:
+        return error_json_response([f"Store with ID {store_id} not found"], status=404)
+
+    return interfaces_response.IHomeLocationSnapshot(
+        snapshot=take_home_location_snapshot(store)
+    ).render(request)
 
 
 @api_view(["GET"])
@@ -113,9 +115,9 @@ def add_new_product_location(request: DrfRequest, store_id: int, planogram_id: i
     if not assign_result.ok:
         return error_json_response(assign_result.err, status=400)
 
-    return interfaces_response.IHomeLocationUpdate(home_location=assign_result.value).render(
-        request
-    )
+    saved_product = home_locations.get_store_products(store).get(upc=request_data.upc)
+
+    return interfaces_response.ISavedStoreProduct(product=saved_product).render(request)
 
 
 @api_view(["POST"])
@@ -139,9 +141,9 @@ def carry_over_home_locations(
     if not carryover_result.ok:
         return error_json_response(carryover_result.err, status=400)
 
-    return interfaces_response.IProductLocatorProduct(product=carryover_result.value).render(
-        request
-    )
+    saved_product = home_locations.get_store_products(store).get(pk=carryover_result.value.pk)
+
+    return interfaces_response.ISavedStoreProduct(product=saved_product).render(request)
 
 
 @api_view(["POST"])

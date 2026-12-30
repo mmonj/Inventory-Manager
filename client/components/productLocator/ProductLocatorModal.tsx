@@ -5,7 +5,7 @@ import Modal from "react-bootstrap/Modal";
 import OverlayTrigger from "react-bootstrap/OverlayTrigger";
 import Tooltip from "react-bootstrap/Tooltip";
 
-import { Context, interfaces, templates } from "@reactivated";
+import { Context, interfaces } from "@reactivated";
 
 import {
   faCheckCircle,
@@ -22,7 +22,11 @@ import {
   LOCATION_NAME_INPUT_PATTERN,
   readAddLocationForm,
 } from "@client/util/productLocator/addLocationForm";
-import { TAssignableProductLookup } from "@client/util/productLocator/productLookup";
+import {
+  TAssignableProductLookup,
+  THomeLocationSnapshot,
+  TStoreProduct,
+} from "@client/util/productLocator/productLookup";
 
 import { ErrorAlert } from "../ErrorAlert";
 import { LoadingSpinner } from "../LoadingSpinner";
@@ -39,10 +43,10 @@ interface ICarryoverRequest {
 interface Props {
   lookup: TAssignableProductLookup;
   onHide: () => void;
-  planograms: templates.ProductLocatorScanner["planograms"];
+  planograms: THomeLocationSnapshot["planograms"];
   storeId: number;
-  onAddSuccess: (upc: string) => void;
-  onCarryoverSuccess: (upc: string) => void;
+  onAddSuccess: (savedProduct: TStoreProduct) => void;
+  onCarryoverSuccess: (savedProduct: TStoreProduct) => void;
 }
 
 export function ProductLocatorModal({
@@ -53,7 +57,7 @@ export function ProductLocatorModal({
   onAddSuccess,
   onCarryoverSuccess,
 }: Props) {
-  const locUpdateProps = useFetch<interfaces.IHomeLocationUpdate>();
+  const locUpdateProps = useFetch<interfaces.ISavedStoreProduct>();
   const djangoContext = React.useContext(Context);
   const productLocatorApi = createProductLocatorApi(djangoContext.csrf_token);
   const [carryoverRequest, setCarryoverRequest] = React.useState<ICarryoverRequest | null>(null);
@@ -75,15 +79,16 @@ export function ProductLocatorModal({
     }
     setFormErrorMessage(null);
 
-    await locUpdateProps.fetchData(
-      () =>
-        productLocatorApi.assignHomeLocation(storeId, formResult.planogramId, {
-          upc: lookup.upc,
-          product_name: formResult.productName,
-          location: formResult.locationName,
-        }),
-      () => onAddSuccess(lookup.upc)
+    const [isSaved, reply] = await locUpdateProps.fetchData(() =>
+      productLocatorApi.assignHomeLocation(storeId, formResult.planogramId, {
+        upc: lookup.upc,
+        product_name: formResult.productName,
+        location: formResult.locationName,
+      })
     );
+    if (isSaved) {
+      onAddSuccess(reply.product);
+    }
   }
 
   // A cancelled submit would still write, and its success would close a modal reopened for another UPC
@@ -241,9 +246,9 @@ export function ProductLocatorModal({
           initialSearchText={carryoverRequest.initialSearchText}
           storeId={storeId}
           onHide={handleCloseCarryover}
-          onSuccess={() => {
+          onSuccess={(savedProduct) => {
             handleCloseCarryover();
-            onCarryoverSuccess(carryoverRequest.upc);
+            onCarryoverSuccess(savedProduct);
           }}
         />
       )}

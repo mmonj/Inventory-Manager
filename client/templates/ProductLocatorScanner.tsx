@@ -1,38 +1,16 @@
-import React, { useEffect, useState, useSyncExternalStore } from "react";
+import React from "react";
 
-import Alert from "react-bootstrap/Alert";
-import Badge from "react-bootstrap/Badge";
-import Button from "react-bootstrap/Button";
 import Card from "react-bootstrap/Card";
 
-import { Context, templates } from "@reactivated";
+import { templates } from "@reactivated";
 
-import {
-  faCheckCircle,
-  faExclamationTriangle,
-  faPlusCircle,
-  faRedo,
-} from "@fortawesome/free-solid-svg-icons";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-
-import { BarcodeScanner } from "@client/components/BarcodeScanner";
 import { Layout } from "@client/components/Layout";
-import { LoadingSpinner } from "@client/components/LoadingSpinner";
 import { FieldRepStoreSelector } from "@client/components/StoreSelector";
 import { NavigationBar } from "@client/components/productLocator/NavigationBar";
-import { ProductLocatorModal } from "@client/components/productLocator/ProductLocatorModal";
-import { LocationItem } from "@client/components/productLocator/productLocatorIndex";
-import { splitHomeLocations } from "@client/util/productLocator/planogramUtil";
-import { createProductLocatorApi } from "@client/util/productLocator/productLocatorApi";
-import { createProductLookup, isAssignableLookup } from "@client/util/productLocator/productLookup";
-import { toast } from "@client/util/toast";
+import { StoreScanner } from "@client/components/productLocator/StoreScanner";
 
 import "@client/scss/stock_tracker/scanner.scss";
 import "@client/scss/product_locator/location-item.scss";
-
-function scanErrorCallback(errorMessage: string) {
-  console.log("Error occurred on scan. Message:", errorMessage);
-}
 
 function handleStoreSubmission(storePk: string): void {
   const newUrl = new URL(window.location.href);
@@ -40,58 +18,14 @@ function handleStoreSubmission(storePk: string): void {
   window.location.href = newUrl.href;
 }
 
-export function Template(props: templates.ProductLocatorScanner) {
-  const { store } = props;
-  const [modalShow, setModalShow] = useState(false);
-  const djangoContext = React.useContext(Context);
-
-  // Created once, since picking a store reloads the page and BarcodeScanner keeps its first callback
-  const [productLookupStore] = useState(() => {
-    const productLocatorApi = createProductLocatorApi(djangoContext.csrf_token);
-    return createProductLookup((upc) => productLocatorApi.lookUpProduct(store!.pk, upc));
-  });
-  const lookup = useSyncExternalStore(
-    productLookupStore.subscribe,
-    productLookupStore.getLookup,
-    productLookupStore.getLookup
-  );
-  const product = lookup.status === "found" ? lookup.product : null;
-  const { currentHomeLocations, outdatedHomeLocations } = splitHomeLocations(
-    product?.home_locations ?? []
-  );
-
-  const isAssignmentModalOpen = !!store && modalShow && isAssignableLookup(lookup);
-
-  // The camera keeps scanning behind Add Location, and any Carryover opened from it, so scans are
-  // paused for as long as it's mounted. The cleanup resumes them however it closes.
-  useEffect(() => {
-    if (!isAssignmentModalOpen) return;
-
-    productLookupStore.pauseScans();
-    return productLookupStore.resumeScans;
-  }, [isAssignmentModalOpen, productLookupStore]);
-
-  async function scanSuccessCallback(decodedText: string): Promise<void> {
-    console.log("Scanned code:", decodedText);
-    await productLookupStore.submitScan(decodedText);
-  }
-
-  async function handleAddSuccess(upc: string): Promise<void> {
-    setModalShow(() => false);
-    toast.success("Location added.");
-    await productLookupStore.refresh(upc);
-  }
-
-  async function handleCarryoverSuccess(upc: string): Promise<void> {
-    setModalShow(() => false);
-    await productLookupStore.refresh(upc);
-  }
-
+export function Template({ stores, store, snapshot }: templates.ProductLocatorScanner) {
   return (
     <Layout title="Product Locator" navbar={<NavigationBar />}>
       <div className="min-vh-100 py-4">
         <section id="store-select-container" className="mw-rem-60 mx-auto px-3">
-          {!store && (
+          {store !== null && snapshot !== null ? (
+            <StoreScanner store={store} openingSnapshot={snapshot} />
+          ) : (
             <Card className="shadow-sm border-0">
               <Card.Body className="p-4">
                 <div className="text-center mb-4">
@@ -99,161 +33,12 @@ export function Template(props: templates.ProductLocatorScanner) {
                   <p className="text-muted">Select a store to scan and locate products</p>
                 </div>
                 <FieldRepStoreSelector
-                  stores={props.stores}
+                  stores={stores}
                   propType="stores"
                   handleStoreSubmission={handleStoreSubmission}
                 />
               </Card.Body>
             </Card>
-          )}
-          {!!store && (
-            <section id="scanner-container" className="mw-rem-60 mx-auto">
-              <Card className="shadow-sm border-0 mb-4">
-                <Card.Header className="bg-primary text-white py-3">
-                  <h5 className="card-title text-dark text-center mb-0 fw-bold">
-                    <FontAwesomeIcon icon={faCheckCircle} className="me-2" />
-                    {store.name}
-                  </h5>
-                </Card.Header>
-                <Card.Body className="p-4">
-                  <BarcodeScanner {...{ scanSuccessCallback, scanErrorCallback }} />
-                </Card.Body>
-              </Card>
-
-              {lookup.status === "loading" && (
-                <Card className="shadow-sm border-0 mb-4">
-                  <Card.Body className="p-5">
-                    <div className="d-flex flex-column align-items-center">
-                      <LoadingSpinner isBlockElement={true} />
-                      <p className="text-muted mt-3">Searching for product...</p>
-                    </div>
-                  </Card.Body>
-                </Card>
-              )}
-
-              {(lookup.status === "not-found" || lookup.status === "failed") && (
-                <Alert variant="danger" className="shadow-sm border-0">
-                  <div className="d-flex align-items-center">
-                    <FontAwesomeIcon icon={faExclamationTriangle} className="me-2 fs-4" />
-                    <div>
-                      {lookup.errorMessages.map((message, idx) => (
-                        <div key={idx}>{message}</div>
-                      ))}
-                    </div>
-                  </div>
-                </Alert>
-              )}
-
-              {product && currentHomeLocations.length > 0 && (
-                <Card className="shadow-sm border-0 mb-4">
-                  <Card.Header className="bg-success text-white py-3">
-                    <h6 className="mb-0 fw-bold">
-                      <FontAwesomeIcon icon={faCheckCircle} className="me-2" />
-                      Current Locations
-                    </h6>
-                  </Card.Header>
-                  <Card.Body className="p-3">
-                    <div className="mb-3 pb-2 border-bottom">
-                      <strong>Product:</strong> {product.name}
-                    </div>
-                    <div className="list-group list-group-flush">
-                      {currentHomeLocations.map((location) => (
-                        <LocationItem key={location.pk} location={location} />
-                      ))}
-                    </div>
-                  </Card.Body>
-                </Card>
-              )}
-
-              {product && outdatedHomeLocations.length > 0 && (
-                <Card
-                  className="shadow-sm border-0 border-danger mb-4"
-                  style={{ borderWidth: "2px !important" }}
-                >
-                  <Card.Header className="bg-danger text-white py-3">
-                    <h6 className="mb-0 fw-bold">
-                      <FontAwesomeIcon icon={faExclamationTriangle} className="me-2" />
-                      Outdated Locations
-                    </h6>
-                  </Card.Header>
-                  <Card.Body className="p-3">
-                    <div className="mb-3 pb-2 border-bottom">
-                      <strong>Product:</strong> {product.name}
-                    </div>
-                    <div className="list-group list-group-flush">
-                      {outdatedHomeLocations.map((location) => (
-                        <LocationItem
-                          key={location.pk}
-                          location={location}
-                          locationType="outdated"
-                        />
-                      ))}
-                    </div>
-                  </Card.Body>
-                </Card>
-              )}
-
-              {product?.home_locations.length === 0 && (
-                <Alert variant="warning" className="shadow-sm border-0 text-center py-4">
-                  <FontAwesomeIcon
-                    icon={faExclamationTriangle}
-                    size="2x"
-                    className="mb-3 text-warning"
-                  />
-                  <h5 className="fw-bold mb-2 text-light">No Locations Found for This Store</h5>
-                  <p className="mb-2">
-                    <strong>Name:</strong> {product.name}
-                  </p>
-                  <p className="mb-0">
-                    UPC{" "}
-                    <Badge bg="secondary" className="mx-1">
-                      {product.upc}
-                    </Badge>{" "}
-                    has no locations assigned to this store
-                  </p>
-                </Alert>
-              )}
-
-              {lookup.status === "failed" && (
-                <div className="my-4 text-center">
-                  <Button
-                    variant="primary"
-                    size="lg"
-                    className="shadow-sm"
-                    onClick={() => void productLookupStore.refresh(lookup.upc)}
-                  >
-                    <FontAwesomeIcon icon={faRedo} className="me-2" />
-                    Try again
-                  </Button>
-                </div>
-              )}
-
-              {isAssignableLookup(lookup) && (
-                <div className="my-4 text-center">
-                  <Button
-                    variant="primary"
-                    size="lg"
-                    className="shadow-sm"
-                    onClick={() => setModalShow(true)}
-                  >
-                    <FontAwesomeIcon icon={faPlusCircle} className="me-2" />
-                    Add location for this UPC
-                  </Button>
-                </div>
-              )}
-            </section>
-          )}
-        </section>
-        <section>
-          {isAssignmentModalOpen && (
-            <ProductLocatorModal
-              lookup={lookup}
-              planograms={props.planograms}
-              storeId={store.pk}
-              onHide={() => setModalShow(() => false)}
-              onAddSuccess={handleAddSuccess}
-              onCarryoverSuccess={handleCarryoverSuccess}
-            />
           )}
         </section>
       </div>
