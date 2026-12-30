@@ -41,7 +41,7 @@ def get_product_location(request: DrfRequest, store_id: int, upc: str) -> HttpRe
     except ValidationError as ex:
         return error_json_response(ex.messages, status=400)
 
-    product = home_locations.get_store_products(store).filter(upc=upc).first()
+    product = home_locations.get_products_with_home_locations_at(store).filter(upc=upc).first()
     if product is None:
         return error_json_response([f"Product with UPC {upc} not found"], status=404)
 
@@ -115,9 +115,11 @@ def add_new_product_location(request: DrfRequest, store_id: int, planogram_id: i
     if not assign_result.ok:
         return error_json_response(assign_result.err, status=400)
 
-    saved_product = home_locations.get_store_products(store).get(upc=request_data.upc)
+    saved_product = home_locations.get_products_with_home_locations_at(store).get(
+        upc=request_data.upc
+    )
 
-    return interfaces_response.ISavedStoreProduct(product=saved_product).render(request)
+    return interfaces_response.ISavedProduct(product=saved_product).render(request)
 
 
 @api_view(["POST"])
@@ -141,9 +143,11 @@ def carry_over_home_locations(
     if not carryover_result.ok:
         return error_json_response(carryover_result.err, status=400)
 
-    saved_product = home_locations.get_store_products(store).get(pk=carryover_result.value.pk)
+    saved_product = home_locations.get_products_with_home_locations_at(store).get(
+        pk=carryover_result.value.pk
+    )
 
-    return interfaces_response.ISavedStoreProduct(product=saved_product).render(request)
+    return interfaces_response.ISavedProduct(product=saved_product).render(request)
 
 
 @api_view(["POST"])

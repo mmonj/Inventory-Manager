@@ -24,7 +24,7 @@ import { createProductLocatorApi } from "@client/util/productLocator/productLoca
 import {
   TAssignableProductLookup,
   THomeLocationSnapshot,
-  TStoreProduct,
+  TProductAtStore,
   createProductLookup,
   isAssignableLookup,
 } from "@client/util/productLocator/productLookup";
@@ -50,7 +50,7 @@ export function StoreScanner({ store, openingSnapshot }: Props) {
   const [assignmentForm, setAssignmentForm] = useState<IAssignmentForm | null>(null);
 
   // Created once, since picking a store reloads the page and BarcodeScanner keeps its first callback
-  const [productLookupStore] = useState(() => {
+  const [productLookup] = useState(() => {
     const productLocatorApi = createProductLocatorApi(djangoContext.csrf_token);
     return createProductLookup(openingSnapshot, async () => {
       const reply = await fetchJsonOrThrow(productLocatorApi.getHomeLocationSnapshot(store.pk));
@@ -58,11 +58,7 @@ export function StoreScanner({ store, openingSnapshot }: Props) {
     });
   });
   const { lookup, takenAtMs, planograms, isRefreshing, refreshErrorMessages } =
-    useSyncExternalStore(
-      productLookupStore.subscribe,
-      productLookupStore.getState,
-      productLookupStore.getState
-    );
+    useSyncExternalStore(productLookup.subscribe, productLookup.getState, productLookup.getState);
   const product = lookup.status === "found" ? lookup.product : null;
   const { currentHomeLocations, outdatedHomeLocations } = splitHomeLocations(
     product?.home_locations ?? []
@@ -75,25 +71,25 @@ export function StoreScanner({ store, openingSnapshot }: Props) {
   useEffect(() => {
     if (!isAssignmentFormOpen) return;
 
-    productLookupStore.pauseScans();
-    return productLookupStore.resumeScans;
-  }, [isAssignmentFormOpen, productLookupStore]);
+    productLookup.pauseScans();
+    return productLookup.resumeScans;
+  }, [isAssignmentFormOpen, productLookup]);
 
   function scanSuccessCallback(decodedText: string): Promise<void> {
     console.log("Scanned code:", decodedText);
-    productLookupStore.submitScan(decodedText);
+    productLookup.submitScan(decodedText);
     return Promise.resolve();
   }
 
-  function handleAddSuccess(savedProduct: TStoreProduct): void {
+  function handleAddSuccess(savedProduct: TProductAtStore): void {
     setAssignmentForm(null);
     toast.success("Location added.");
-    productLookupStore.recordSavedProduct(savedProduct);
+    productLookup.recordSavedProduct(savedProduct);
   }
 
-  function handleCarryoverSuccess(savedProduct: TStoreProduct): void {
+  function handleCarryoverSuccess(savedProduct: TProductAtStore): void {
     setAssignmentForm(null);
-    productLookupStore.recordSavedProduct(savedProduct);
+    productLookup.recordSavedProduct(savedProduct);
   }
 
   return (
@@ -111,7 +107,7 @@ export function StoreScanner({ store, openingSnapshot }: Props) {
               takenAtMs={takenAtMs}
               isRefreshing={isRefreshing}
               refreshErrorMessages={refreshErrorMessages}
-              onRefresh={() => void productLookupStore.refreshSnapshot()}
+              onRefresh={() => void productLookup.refreshSnapshot()}
             />
             <BarcodeScanner {...{ scanSuccessCallback, scanErrorCallback }} />
           </Card.Body>

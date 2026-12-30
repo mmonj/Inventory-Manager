@@ -50,11 +50,8 @@ export function createProductLocatorApi(csrfToken: string) {
       storeId: number,
       planogramId: number,
       body: interfaces.IAddNewProductLocationRequest
-    ): ApiPromise<interfaces.ISavedStoreProduct> {
-      return fetchByReactivated<
-        interfaces.ISavedStoreProduct,
-        interfaces.IAddNewProductLocationRequest
-      >(
+    ): ApiPromise<interfaces.ISavedProduct> {
+      return fetchByReactivated<interfaces.ISavedProduct, interfaces.IAddNewProductLocationRequest>(
         reverse("product_locator:add_new_product_location", {
           store_id: storeId,
           planogram_id: planogramId,
@@ -69,9 +66,9 @@ export function createProductLocatorApi(csrfToken: string) {
       storeId: number,
       olderProductId: number,
       body: interfaces.ICarryOverHomeLocationsRequest
-    ): ApiPromise<interfaces.ISavedStoreProduct> {
+    ): ApiPromise<interfaces.ISavedProduct> {
       return fetchByReactivated<
-        interfaces.ISavedStoreProduct,
+        interfaces.ISavedProduct,
         interfaces.ICarryOverHomeLocationsRequest
       >(
         reverse("product_locator:carry_over_home_locations", {

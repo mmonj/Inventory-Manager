@@ -25,7 +25,7 @@ import {
 import {
   TAssignableProductLookup,
   THomeLocationSnapshot,
-  TStoreProduct,
+  TProductAtStore,
 } from "@client/util/productLocator/productLookup";
 
 import { ErrorAlert } from "../ErrorAlert";
@@ -45,8 +45,8 @@ interface Props {
   onHide: () => void;
   planograms: THomeLocationSnapshot["planograms"];
   storeId: number;
-  onAddSuccess: (savedProduct: TStoreProduct) => void;
-  onCarryoverSuccess: (savedProduct: TStoreProduct) => void;
+  onAddSuccess: (savedProduct: TProductAtStore) => void;
+  onCarryoverSuccess: (savedProduct: TProductAtStore) => void;
 }
 
 export function ProductLocatorModal({
@@ -57,7 +57,7 @@ export function ProductLocatorModal({
   onAddSuccess,
   onCarryoverSuccess,
 }: Props) {
-  const locUpdateProps = useFetch<interfaces.ISavedStoreProduct>();
+  const locUpdateProps = useFetch<interfaces.ISavedProduct>();
   const djangoContext = React.useContext(Context);
   const productLocatorApi = createProductLocatorApi(djangoContext.csrf_token);
   const [carryoverRequest, setCarryoverRequest] = React.useState<ICarryoverRequest | null>(null);

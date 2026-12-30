@@ -14,7 +14,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { useFetch } from "@client/hooks/useFetch";
 import { createProductLocatorApi } from "@client/util/productLocator/productLocatorApi";
 import { getPlanogramsFromHomeLocations } from "@client/util/productLocator/planogramUtil";
-import { TStoreProduct } from "@client/util/productLocator/productLookup";
+import { TProductAtStore } from "@client/util/productLocator/productLookup";
 
 import { ErrorAlert } from "../ErrorAlert";
 import { LoadingSpinner } from "../LoadingSpinner";
@@ -28,12 +28,12 @@ interface Props {
   initialSearchText: string;
   storeId: number;
   onHide: () => void;
-  onSuccess: (savedProduct: TStoreProduct) => void;
+  onSuccess: (savedProduct: TProductAtStore) => void;
 }
 
 export function CarryoverModal({ upc, initialSearchText, storeId, onHide, onSuccess }: Props) {
   const searchFetch = useFetch<interfaces.MatchingProducts>();
-  const carryoverFetch = useFetch<interfaces.ISavedStoreProduct>();
+  const carryoverFetch = useFetch<interfaces.ISavedProduct>();
   const djangoContext = React.useContext(Context);
   const productLocatorApi = createProductLocatorApi(djangoContext.csrf_token);
 

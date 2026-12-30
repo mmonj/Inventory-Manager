@@ -4,11 +4,11 @@ import { getErrorMessages } from "@client/util/commonUtil";
 import { getUpcProblem } from "@client/util/productLocator/upcUtil";
 
 export type THomeLocationSnapshot = interfaces.IHomeLocationSnapshot["snapshot"];
-export type TStoreProduct = THomeLocationSnapshot["products"][number];
+export type TProductAtStore = THomeLocationSnapshot["products"][number];
 
 export type TProductLookup =
   | { status: "idle" }
-  | { status: "found"; upc: string; product: TStoreProduct }
+  | { status: "found"; upc: string; product: TProductAtStore }
   | { status: "not-found"; upc: string; errorMessage: string }
   | { status: "invalid"; upc: string; errorMessage: string };
 
@@ -22,7 +22,7 @@ interface IProductLookupState {
   refreshErrorMessages: string[];
 }
 
-function mapByUpc(products: TStoreProduct[]): Map<string, TStoreProduct> {
+function mapByUpc(products: TProductAtStore[]): Map<string, TProductAtStore> {
   return new Map(products.map((product) => [product.upc, product]));
 }
 
@@ -41,7 +41,7 @@ export function createProductLookup(
 ) {
   let productsByUpc = mapByUpc(openingSnapshot.products);
   // A snapshot on its way may have been taken before these were saved
-  let productsSavedDuringRefresh: TStoreProduct[] = [];
+  let productsSavedDuringRefresh: TProductAtStore[] = [];
   let areScansPaused = false;
   let state: IProductLookupState = {
     lookup: { status: "idle" },
@@ -92,7 +92,7 @@ export function createProductLookup(
       areScansPaused = false;
     },
     /** Puts a Product the server just saved into the snapshot, without making the snapshot newer. */
-    recordSavedProduct: (product: TStoreProduct): void => {
+    recordSavedProduct: (product: TProductAtStore): void => {
       productsByUpc.set(product.upc, product);
       if (state.isRefreshing) {
         productsSavedDuringRefresh.push(product);

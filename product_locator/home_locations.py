@@ -19,7 +19,7 @@ class TPlacement(NamedTuple):
     product: Product
 
 
-def get_store_products(store: Store) -> QuerySet[Product]:
+def get_products_with_home_locations_at(store: Store) -> QuerySet[Product]:
     """
     Every product, each with only its home locations at the store.
     """

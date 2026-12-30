@@ -2,13 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import { FetchError } from "@client/util/commonUtil";
 
-import { THomeLocationSnapshot, TStoreProduct, createProductLookup } from "./productLookup";
+import { THomeLocationSnapshot, TProductAtStore, createProductLookup } from "./productLookup";
 
 const PLACED_UPC = "036000291452";
 const UNPLACED_UPC = "012345678905";
 const UNKNOWN_UPC = "111111111117";
 
-function createStoreProduct(upc: string, locationNames: string[] = []): TStoreProduct {
+function createProductAtStore(upc: string, locationNames: string[] = []): TProductAtStore {
   return {
     upc,
     name: `Card ${upc}`,
@@ -27,7 +27,7 @@ function createStoreProduct(upc: string, locationNames: string[] = []): TStorePr
 function createSnapshot(overrides: Partial<THomeLocationSnapshot> = {}): THomeLocationSnapshot {
   return {
     taken_at_ms: 1000,
-    products: [createStoreProduct(PLACED_UPC, ["A1"]), createStoreProduct(UNPLACED_UPC)],
+    products: [createProductAtStore(PLACED_UPC, ["A1"]), createProductAtStore(UNPLACED_UPC)],
     planograms: [{ pk: 1, name: "Inline" }],
     ...overrides,
   };
@@ -131,7 +131,7 @@ describe("recordSavedProduct", () => {
     productLookup.submitScan(UNKNOWN_UPC);
     productLookup.pauseScans();
 
-    productLookup.recordSavedProduct(createStoreProduct(UNKNOWN_UPC, ["B2"]));
+    productLookup.recordSavedProduct(createProductAtStore(UNKNOWN_UPC, ["B2"]));
 
     expect(getLookup()).toMatchObject({
       status: "found",
@@ -143,7 +143,7 @@ describe("recordSavedProduct", () => {
     const { productLookup, getLookup } = createScanner();
     productLookup.submitScan(PLACED_UPC);
 
-    productLookup.recordSavedProduct(createStoreProduct(UNPLACED_UPC, ["B2"]));
+    productLookup.recordSavedProduct(createProductAtStore(UNPLACED_UPC, ["B2"]));
     expect(getLookup()).toMatchObject({ upc: PLACED_UPC });
 
     productLookup.submitScan(UNPLACED_UPC);
@@ -153,7 +153,7 @@ describe("recordSavedProduct", () => {
   it("doesn't make the snapshot any newer", () => {
     const { productLookup } = createScanner();
 
-    productLookup.recordSavedProduct(createStoreProduct(UNPLACED_UPC, ["B2"]));
+    productLookup.recordSavedProduct(createProductAtStore(UNPLACED_UPC, ["B2"]));
 
     expect(productLookup.getState().takenAtMs).toBe(1000);
   });
@@ -162,7 +162,7 @@ describe("recordSavedProduct", () => {
 describe("refreshSnapshot", () => {
   const newSnapshot = createSnapshot({
     taken_at_ms: 2000,
-    products: [createStoreProduct(PLACED_UPC, ["C3"])],
+    products: [createProductAtStore(PLACED_UPC, ["C3"])],
     planograms: [{ pk: 2, name: "Valentine's" }],
   });
 
@@ -214,7 +214,7 @@ describe("refreshSnapshot", () => {
     productLookup.submitScan(UNKNOWN_UPC);
 
     const refresh = productLookup.refreshSnapshot();
-    productLookup.recordSavedProduct(createStoreProduct(UNKNOWN_UPC, ["B2"]));
+    productLookup.recordSavedProduct(createProductAtStore(UNKNOWN_UPC, ["B2"]));
     downloads[0].resolve(newSnapshot);
     await refresh;
 
@@ -223,7 +223,7 @@ describe("refreshSnapshot", () => {
 
   it("replaces a product that was saved before it started", async () => {
     const { productLookup, downloads, getLookup } = createScanner();
-    productLookup.recordSavedProduct(createStoreProduct(PLACED_UPC, ["A1", "B2"]));
+    productLookup.recordSavedProduct(createProductAtStore(PLACED_UPC, ["A1", "B2"]));
     productLookup.submitScan(PLACED_UPC);
 
     const refresh = productLookup.refreshSnapshot();

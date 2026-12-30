@@ -29,7 +29,7 @@ class MatchingProducts(NamedTuple):
 
 
 # A product with only its home locations at one store
-TStoreProduct = Pick[
+TProductAtStore = Pick[
     Product,
     Literal[
         "upc",
@@ -47,7 +47,7 @@ class THomeLocationSnapshot(NamedTuple):
     # Milliseconds since the epoch, as JS counts them
     taken_at_ms: int
     # Every product, so a UPC with no product can be told apart from one with no home location here
-    products: list[TStoreProduct]
+    products: list[TProductAtStore]
     # The store's current planograms, newest first
     planograms: list[Pick[Planogram, "pk", "name"]]
 
@@ -58,8 +58,8 @@ class IHomeLocationSnapshot(NamedTuple):
 
 
 @interface
-class ISavedStoreProduct(NamedTuple):
-    product: TStoreProduct
+class ISavedProduct(NamedTuple):
+    product: TProductAtStore
 
 
 @interface

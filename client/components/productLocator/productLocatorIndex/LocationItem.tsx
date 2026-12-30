@@ -3,10 +3,10 @@ import Badge from "react-bootstrap/Badge";
 
 import classNames from "classnames";
 
-import { TStoreProduct } from "@client/util/productLocator/productLookup";
+import { TProductAtStore } from "@client/util/productLocator/productLookup";
 
 type LocationItemProps = {
-  location: TStoreProduct["home_locations"][number];
+  location: TProductAtStore["home_locations"][number];
   locationType?: "outdated" | "current";
 };
 

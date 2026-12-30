@@ -1,6 +1,6 @@
 from django.utils import timezone
 
-from ..home_locations import get_store_products
+from ..home_locations import get_products_with_home_locations_at
 from ..models import Planogram, Store
 from .interfaces_response import THomeLocationSnapshot
 
@@ -11,6 +11,6 @@ def take_home_location_snapshot(store: Store) -> THomeLocationSnapshot:
 
     return THomeLocationSnapshot(
         taken_at_ms=taken_at_ms,
-        products=list(get_store_products(store)),
+        products=list(get_products_with_home_locations_at(store)),
         planograms=list(Planogram.objects.current_at(store).order_by("-date_start")),
     )
