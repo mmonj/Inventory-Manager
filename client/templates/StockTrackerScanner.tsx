@@ -71,15 +71,10 @@ export function Template(props: templates.StockTrackerScanner) {
 
     const [isSuccess, result] = await fetchData(fetchCallback);
     if (isSuccess) {
-      if (productAdditions.some((productAddition) => productAddition.product.upc === decodedText)) {
-        setProductAdditions((prev) =>
-          prev.filter((productAddition) => productAddition.product.upc !== decodedText)
-        );
-      }
-
-      setProductAdditions((prev) => {
-        return [result, ...prev];
-      });
+      setProductAdditions((prev) => [
+        result,
+        ...prev.filter((productAddition) => productAddition.product.upc !== decodedText),
+      ]);
     }
   };
 

@@ -86,25 +86,24 @@ function Html5QrcodePlugin({
 
   const scanSoundRef = useRef<HTMLAudioElement | null>(null);
   const scannerRef = useRef<Html5QrcodeScanner | null>(null);
-  const previousScanInfoRef = useRef({
-    decodedText: "", // UPC
-    timeScannedMs: 0,
-  });
+  const lastSightingRef = useRef({ upc: "", timeSeenMs: 0 });
 
   const viewportElementId = "scanner-viewport-container";
   const scannerSliderSelector = "html5-qrcode-input-range-zoom";
-  const duplicateScanDelayMs = 2000;
+  const sameUpcRescanDelayMs = 5000;
 
   function initialScanSuccessCallback(decodedText: string): void {
+    const previousSighting = lastSightingRef.current;
+    const timeSeenMs = Date.now();
+    // Updated even when the scan is ignored, so a barcode held in view never scans twice
+    lastSightingRef.current = { upc: decodedText, timeSeenMs };
+
     if (
-      Date.now() - previousScanInfoRef.current.timeScannedMs < duplicateScanDelayMs &&
-      decodedText === previousScanInfoRef.current.decodedText
+      decodedText === previousSighting.upc &&
+      timeSeenMs - previousSighting.timeSeenMs < sameUpcRescanDelayMs
     ) {
-      console.log(`Duplicate UPC has been scanned within the ${duplicateScanDelayMs} ms threshold`);
       return;
     }
-    previousScanInfoRef.current.decodedText = decodedText;
-    previousScanInfoRef.current.timeScannedMs = Date.now();
 
     void (async () => {
       if (scanSoundRef.current !== null) {
