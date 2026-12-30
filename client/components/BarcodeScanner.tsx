@@ -105,13 +105,12 @@ function Html5QrcodePlugin({
       return;
     }
 
-    void (async () => {
-      if (scanSoundRef.current !== null) {
-        await scanSoundRef.current.play();
-      }
-      console.log(`Sent ${decodedText} to scanSuccessCallback`);
-      await scanSuccessCallback(decodedText);
-    })();
+    // The sound may need a download, so without signal it can stall or fail. The scan can't wait on it.
+    scanSoundRef.current?.play().catch((error: unknown) => {
+      console.error("Failed to play the scan sound. ", error);
+    });
+    console.log(`Sent ${decodedText} to scanSuccessCallback`);
+    void scanSuccessCallback(decodedText);
   }
 
   // when component mounts

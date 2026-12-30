@@ -102,7 +102,6 @@ describe("BarcodeScanner's contiguous re-scans", () => {
     return {
       seeUpc: async (upc: string) => {
         reportCameraSighting(upc);
-        // Lets the scan sound's promise settle, since the scan is reported after it
         await vi.advanceTimersByTimeAsync(0);
       },
       getScannedUpcs: () => scanSuccessCallback.mock.calls.map(([upc]) => upc as string),
@@ -169,5 +168,31 @@ describe("BarcodeScanner's contiguous re-scans", () => {
     fireEvent.click(screen.getByRole("button", { name: "Submit UPC" }));
 
     expect(getScannedUpcs()).toEqual([FIRST_UPC, FIRST_UPC, FIRST_UPC]);
+  });
+});
+
+describe("BarcodeScanner's scan sound", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ["never finishes loading", () => new Promise<void>(() => {})],
+    ["can't be loaded", () => Promise.reject(new Error("No supported source was found"))],
+  ])("doesn't hold up a scan when it %s", (_description, play) => {
+    vi.stubGlobal("navigator", { userActivation: { hasBeenActive: true } });
+    vi.stubGlobal(
+      "Audio",
+      class {
+        play = play;
+      }
+    );
+    const scanSuccessCallback = vi.fn();
+    renderScanner(scanSuccessCallback);
+    const reportCameraSighting = startCamera.mock.calls[0][0] as (upc: string) => void;
+
+    reportCameraSighting("012345678905");
+
+    expect(scanSuccessCallback).toHaveBeenCalledExactlyOnceWith("012345678905");
   });
 });
