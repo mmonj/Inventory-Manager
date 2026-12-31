@@ -10,18 +10,27 @@ export function useStaleSnapshotRefresh(
   refreshStaleSnapshot: () => Promise<void>
 ): void {
   useEffect(() => {
-    function refreshIfVisible() {
-      if (document.visibilityState === "visible") void refreshStaleSnapshot();
+    let staleTimer: ReturnType<typeof setTimeout> | undefined;
+
+    function checkAge() {
+      clearTimeout(staleTimer);
+      const remainingMs = staleAtMs - Date.now();
+      if (remainingMs > 0) {
+        // Also reached from the timer itself, if the device's clock was set back meanwhile
+        staleTimer = setTimeout(checkAge, remainingMs);
+      } else if (document.visibilityState === "visible") {
+        void refreshStaleSnapshot();
+      }
     }
 
-    const staleTimer = setTimeout(refreshIfVisible, Math.max(0, staleAtMs - Date.now()));
+    checkAge();
     // Phones suspend timers while locked, so the age is checked again on return
-    document.addEventListener("visibilitychange", refreshIfVisible);
-    window.addEventListener("online", refreshIfVisible);
+    document.addEventListener("visibilitychange", checkAge);
+    window.addEventListener("online", checkAge);
     return () => {
       clearTimeout(staleTimer);
-      document.removeEventListener("visibilitychange", refreshIfVisible);
-      window.removeEventListener("online", refreshIfVisible);
+      document.removeEventListener("visibilitychange", checkAge);
+      window.removeEventListener("online", checkAge);
     };
   }, [staleAtMs, refreshStaleSnapshot]);
 }

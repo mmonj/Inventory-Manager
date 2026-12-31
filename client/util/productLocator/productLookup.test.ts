@@ -301,14 +301,17 @@ describe("automatic refresh", () => {
     const { productLookup, downloads } = createScanner();
 
     const refresh = productLookup.refreshStaleSnapshot();
-    expect(productLookup.getState()).toMatchObject({ isRefreshing: true, needsRefresh: false });
+    expect(productLookup.getState()).toMatchObject({
+      isRefreshing: true,
+      hasStaleRefreshFailed: false,
+    });
 
     downloads[0].reject(new FetchError(["Failed to fetch"]));
     await refresh;
 
     expect(productLookup.getState()).toMatchObject({
       isRefreshing: false,
-      needsRefresh: true,
+      hasStaleRefreshFailed: true,
       refreshErrorMessages: [],
     });
   });
@@ -320,12 +323,12 @@ describe("automatic refresh", () => {
     await failedRefresh;
 
     const retriedRefresh = productLookup.refreshStaleSnapshot();
-    expect(productLookup.getState().needsRefresh).toBe(true);
+    expect(productLookup.getState().hasStaleRefreshFailed).toBe(true);
     downloads[1].resolve(newSnapshot);
     await retriedRefresh;
 
     expect(productLookup.getState()).toMatchObject({
-      needsRefresh: false,
+      hasStaleRefreshFailed: false,
       takenAtMs: 1000 + THREE_HOURS_MS,
     });
   });
@@ -363,7 +366,7 @@ describe("automatic refresh", () => {
     downloads[0].reject(new FetchError(["Failed to fetch"]));
     await manualRefresh;
 
-    expect(productLookup.getState().needsRefresh).toBe(true);
+    expect(productLookup.getState().hasStaleRefreshFailed).toBe(true);
   });
 });
 

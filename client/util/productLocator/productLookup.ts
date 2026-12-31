@@ -25,7 +25,7 @@ interface IProductLookupState {
   planograms: THomeLocationSnapshot["planograms"];
   isRefreshing: boolean;
   /** The snapshot is stale and refreshing it failed, so the rep should know. */
-  needsRefresh: boolean;
+  hasStaleRefreshFailed: boolean;
   /** Only from refreshes the rep asked for. */
   refreshErrorMessages: string[];
 }
@@ -52,13 +52,14 @@ export function createProductLookup(
   // A snapshot on its way may have been taken before these were saved
   let productsSavedDuringRefresh: TProductAtStore[] = [];
   let areScansPaused = false;
+  let retryRequestCount = 0;
   let state: IProductLookupState = {
     lookup: { status: "idle" },
     takenAtMs: openingSnapshot.taken_at_ms,
     staleAtMs: openingSnapshot.taken_at_ms + STALE_AGE_MS,
     planograms: openingSnapshot.planograms,
     isRefreshing: false,
-    needsRefresh: false,
+    hasStaleRefreshFailed: false,
     refreshErrorMessages: [],
   };
   const listeners = new Set<() => void>();
@@ -116,12 +117,12 @@ export function createProductLookup(
         staleAtMs: startedAtMs + STALE_AGE_MS,
         planograms: newSnapshot.planograms,
         isRefreshing: false,
-        needsRefresh: false,
+        hasStaleRefreshFailed: false,
         refreshErrorMessages: [],
       });
       return null;
     } catch (error) {
-      updateState({ isRefreshing: false, needsRefresh: isStale() });
+      updateState({ isRefreshing: false, hasStaleRefreshFailed: isStale() });
       return getErrorMessages(error as Error);
     } finally {
       clearTimeout(timeLimitTimer);
@@ -165,11 +166,25 @@ export function createProductLookup(
       updateState({ refreshErrorMessages });
       return false;
     },
-    /** Refreshes without the rep asking, if the snapshot is stale. A failure isn't an error to them. */
+    /**
+     * Refreshes without the rep asking, if the snapshot is stale. A failure isn't an error to them.
+     * When called during an automatic refresh, that one is tried once more if it fails, since the
+     * signal may have come back meanwhile.
+     */
     refreshStaleSnapshot: async (): Promise<void> => {
-      if (state.isRefreshing || !isStale()) return;
+      if (!isStale()) return;
+      if (state.isRefreshing) {
+        retryRequestCount++;
+        return;
+      }
 
-      await replaceSnapshot();
+      let isRetryDue: boolean;
+      do {
+        const earlierRetryRequestCount = retryRequestCount;
+        updateState({ refreshErrorMessages: [] });
+        const failureMessages = await replaceSnapshot();
+        isRetryDue = failureMessages !== null && retryRequestCount > earlierRetryRequestCount;
+      } while (isRetryDue);
     },
   };
 }

@@ -83,7 +83,7 @@ export function StoreScanner({ store, openingSnapshot }: Props) {
     staleAtMs,
     planograms,
     isRefreshing,
-    needsRefresh,
+    hasStaleRefreshFailed,
     refreshErrorMessages,
   } = useSyncExternalStore(productLookup.subscribe, productLookup.getState, productLookup.getState);
   useStaleSnapshotRefresh(staleAtMs, productLookup.refreshStaleSnapshot);
@@ -141,7 +141,7 @@ export function StoreScanner({ store, openingSnapshot }: Props) {
               {store.name}
             </h5>
             {/* The warning has its own refresh button */}
-            {!needsRefresh && (
+            {!hasStaleRefreshFailed && (
               <HintedIconButton
                 icon={faRedo}
                 hint={
@@ -158,7 +158,7 @@ export function StoreScanner({ store, openingSnapshot }: Props) {
           <Card.Body className="py-3 px-2">
             <SnapshotStatus
               takenAtLabel={takenAtLabel}
-              needsRefresh={needsRefresh}
+              hasStaleRefreshFailed={hasStaleRefreshFailed}
               isRefreshing={isRefreshing}
               refreshErrorMessages={refreshErrorMessages}
               onRefresh={() => void handleRefresh()}

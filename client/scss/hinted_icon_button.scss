@@ -4,6 +4,7 @@
   padding: 0;
 
   // Keeps a long press from selecting text or opening the phone's own menu
+  -webkit-user-select: none; // Safari
   user-select: none;
   touch-action: manipulation;
   -webkit-touch-callout: none;

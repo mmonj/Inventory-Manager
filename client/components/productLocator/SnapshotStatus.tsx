@@ -10,7 +10,7 @@ import { ErrorAlert } from "@client/components/ErrorAlert";
 
 interface Props {
   takenAtLabel: string | null;
-  needsRefresh: boolean;
+  hasStaleRefreshFailed: boolean;
   isRefreshing: boolean;
   refreshErrorMessages: string[];
   onRefresh: () => void;
@@ -19,14 +19,14 @@ interface Props {
 /** Takes up no space unless the rep should know about a problem with the saved locations. */
 export function SnapshotStatus({
   takenAtLabel,
-  needsRefresh,
+  hasStaleRefreshFailed,
   isRefreshing,
   refreshErrorMessages,
   onRefresh,
 }: Props) {
   return (
     <>
-      {needsRefresh && (
+      {hasStaleRefreshFailed && (
         <Alert
           variant="warning"
           className="d-flex align-items-center justify-content-between gap-2 mb-3"

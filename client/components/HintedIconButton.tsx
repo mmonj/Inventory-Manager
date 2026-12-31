@@ -14,6 +14,8 @@ const LONG_PRESS_MS = 500;
 // Leaves time to read the hint once the finger is out of the way
 const HINT_AFTER_LONG_PRESS_MS = 3000;
 
+type TTouchPress = "none" | "pressed" | "long-pressed";
+
 interface Props {
   icon: IconDefinition;
   /** Also what screen readers call the button. */
@@ -28,17 +30,15 @@ interface Props {
 export function HintedIconButton({ icon, hint, isBusy, className, onClick }: Props) {
   const buttonRef = useRef<HTMLButtonElement>(null);
   const hintTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const wasLongPressedRef = useRef(false);
+  const touchPressRef = useRef<TTouchPress>("none");
   const [isHintShown, setIsHintShown] = useState(false);
 
   useEffect(() => () => clearTimeout(hintTimerRef.current), []);
 
-  function changeHintLater(isShown: boolean, delayMs: number): void {
+  function startLongPress(): void {
     clearTimeout(hintTimerRef.current);
-    hintTimerRef.current = setTimeout(() => {
-      if (isShown) wasLongPressedRef.current = true;
-      setIsHintShown(isShown);
-    }, delayMs);
+    touchPressRef.current = "long-pressed";
+    setIsHintShown(true);
   }
 
   function hideHint(): void {
@@ -47,27 +47,38 @@ export function HintedIconButton({ icon, hint, isBusy, className, onClick }: Pro
   }
 
   function handlePointerDown(event: React.PointerEvent): void {
-    wasLongPressedRef.current = false;
+    touchPressRef.current = "none";
     if (event.pointerType === "mouse") return;
 
     hideHint();
-    changeHintLater(true, LONG_PRESS_MS);
+    touchPressRef.current = "pressed";
+    hintTimerRef.current = setTimeout(startLongPress, LONG_PRESS_MS);
   }
 
   function handlePressEnd(event: React.PointerEvent): void {
     if (event.pointerType === "mouse") return;
 
-    if (wasLongPressedRef.current) {
-      changeHintLater(false, HINT_AFTER_LONG_PRESS_MS);
+    clearTimeout(hintTimerRef.current);
+    if (touchPressRef.current === "long-pressed") {
+      hintTimerRef.current = setTimeout(hideHint, HINT_AFTER_LONG_PRESS_MS);
     } else {
-      clearTimeout(hintTimerRef.current);
+      touchPressRef.current = "none";
     }
   }
 
+  function handleContextMenu(event: React.MouseEvent): void {
+    // A mouse's right click keeps its menu
+    if (touchPressRef.current === "none") return;
+
+    event.preventDefault();
+    // Phones can count a press as long sooner than we do, and then send no click
+    if (touchPressRef.current === "pressed") startLongPress();
+  }
+
   function handleClick(event: React.MouseEvent): void {
-    // Lifting the finger after a long press also clicks. A keyboard's click has a detail of 0.
-    const isEndOfLongPress = wasLongPressedRef.current && event.detail !== 0;
-    wasLongPressedRef.current = false;
+    // Lifting the finger after a long press can also click. A keyboard's click has a detail of 0.
+    const isEndOfLongPress = touchPressRef.current === "long-pressed" && event.detail !== 0;
+    touchPressRef.current = "none";
     if (!isEndOfLongPress && !isBusy) onClick();
   }
 
@@ -90,9 +101,7 @@ export function HintedIconButton({ icon, hint, isBusy, className, onClick }: Pro
         onPointerDown={handlePointerDown}
         onPointerUp={handlePressEnd}
         onPointerCancel={handlePressEnd}
-        onContextMenu={(event) => {
-          if (wasLongPressedRef.current) event.preventDefault();
-        }}
+        onContextMenu={handleContextMenu}
         onFocus={(event) => {
           if (event.currentTarget.matches(":focus-visible")) setIsHintShown(true);
         }}

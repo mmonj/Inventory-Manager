@@ -147,6 +147,50 @@ describe("StoreScanner's automatic refresh", () => {
     expect(getRefreshIcon()).toBeTruthy();
   });
 
+  it("tries once more when back online during an attempt that then fails", async () => {
+    let failFirstAttempt = (_error: Error): void => {};
+    fetchStub.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          failFirstAttempt = reject;
+        })
+    );
+    renderStoreScanner();
+    await passTime(3 * HOUR_MS);
+    fireEvent(window, new Event("online"));
+    expect(fetchStub).toHaveBeenCalledOnce();
+
+    failFirstAttempt(new TypeError("Failed to fetch"));
+    await passTime(0);
+
+    expect(fetchStub).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(STALE_WARNING)).toBeNull();
+  });
+
+  it("still happens when the device's clock was set back while the page was open", async () => {
+    renderStoreScanner();
+    await passTime(HOUR_MS);
+    vi.setSystemTime(OPENED_AT_MS + HOUR_MS - MINUTE_MS);
+    await passTime(2 * HOUR_MS);
+    expect(fetchStub).not.toHaveBeenCalled();
+
+    await passTime(MINUTE_MS);
+    expect(fetchStub).toHaveBeenCalledOnce();
+  });
+
+  it("replaces an earlier refresh's error with the warning", async () => {
+    loseSignal();
+    renderStoreScanner();
+    fireEvent.click(getRefreshIcon());
+    await passTime(0);
+    expect(screen.getByText("Couldn't refresh the saved locations.")).toBeTruthy();
+
+    await passTime(3 * HOUR_MS);
+
+    expect(screen.getByText(STALE_WARNING)).toBeTruthy();
+    expect(screen.queryByText("Couldn't refresh the saved locations.")).toBeNull();
+  });
+
   it("ignores the online signal while the snapshot is fresh", async () => {
     renderStoreScanner();
     fireEvent(window, new Event("online"));
@@ -201,6 +245,16 @@ describe("StoreScanner's refresh button", () => {
 
     await passTime(5_000);
     expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  it("explains itself as soon as the phone counts the press as long", () => {
+    renderStoreScanner();
+    fireEvent.pointerDown(getRefreshIcon(), { pointerType: "touch" });
+    // Android's own long press can be shorter than ours, and sends no click afterwards
+    const isPhoneMenuAllowed = fireEvent.contextMenu(getRefreshIcon());
+
+    expect(isPhoneMenuAllowed).toBe(false);
+    expect(screen.getByRole("tooltip")).toBeTruthy();
   });
 
   it("only refreshes on a normal tap", async () => {
