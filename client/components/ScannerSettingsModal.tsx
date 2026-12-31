@@ -113,7 +113,7 @@ export function ScannerSettingsModal({
               onChange={(event) => onChange({ isDoubleCheckOn: event.target.checked })}
             />
             <Form.Text id="double-check-scans-hint">
-              Reads each barcode twice to avoid wrong UPCs. Slightly slower.
+              Reads each barcode twice to avoid reading it incorrectly. Slightly slower.
             </Form.Text>
           </div>
           <div>
@@ -126,7 +126,7 @@ export function ScannerSettingsModal({
               onChange={(event) => onChange({ isPauseAfterScanOn: event.target.checked })}
             />
             <Form.Text id="pause-after-scan-hint">
-              Freezes the picture until you tap Scan next. Helps when barcodes are close together.
+              Freezes the picture until you tap Scan Next. Helps when barcodes are close together.
             </Form.Text>
           </div>
         </div>

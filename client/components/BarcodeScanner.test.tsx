@@ -1072,10 +1072,10 @@ describe("BarcodeScanner's idle auto-pause", () => {
     await seeUpc(FIRST_UPC);
     await passTime(5.1 * MINUTE_MS);
     expect(getOpenCameraCount()).toBe(0);
-    expect(screen.queryByRole("button", { name: "Scan next" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Scan Next" })).toBeNull();
 
     fireEvent.click(getResumeButton()!);
-    expect(screen.queryByRole("button", { name: "Scan next" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Scan Next" })).toBeNull();
     await seeUpc(SECOND_UPC);
     expect(scanSuccessCallback).toHaveBeenLastCalledWith(SECOND_UPC);
   });

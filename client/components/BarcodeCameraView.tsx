@@ -354,7 +354,7 @@ export function BarcodeCameraView({
           <p>Camera turned off to save battery</p>
           <Button
             type="button"
-            variant="primary"
+            variant="secondary"
             size="lg"
             className="w-100"
             onClick={resumeFromIdle}
@@ -402,7 +402,7 @@ export function BarcodeCameraView({
           {isFrozen && (
             <div className="barcode-camera-view__controls">
               <Button type="button" variant="primary" className="w-100" onClick={continueScanning}>
-                Scan next
+                Scan Next
               </Button>
             </div>
           )}
@@ -425,7 +425,7 @@ export function BarcodeCameraView({
             </label>
           )}
           {!isFrozen && zoomableCamera === null && settings.isPauseAfterScanOn && (
-            // Keeps the space, so Scan next doesn't move the page
+            // Keeps the space, so Scan Next doesn't move the page
             <div className="barcode-camera-view__controls" />
           )}
 

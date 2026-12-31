@@ -291,7 +291,7 @@ describe("The pause after each scan setting", () => {
   const zoomRange = { min: 1, max: 8, step: 0.1 };
 
   function getScanNextButton(): HTMLElement | null {
-    return screen.queryByRole("button", { name: "Scan next" });
+    return screen.queryByRole("button", { name: "Scan Next" });
   }
 
   it("is off by default", async () => {
@@ -302,7 +302,7 @@ describe("The pause after each scan setting", () => {
     expect(getScannedUpcs()).toEqual([FIRST_UPC, SECOND_UPC]);
   });
 
-  it("freezes the picture on every scan until Scan next is tapped", async () => {
+  it("freezes the picture on every scan until Scan Next is tapped", async () => {
     const { isVideoPlaying, getOpenCameraCount } = installFakeCamera();
     const { getScannedUpcs } = renderScanner();
     openSettings();
@@ -329,7 +329,7 @@ describe("The pause after each scan setting", () => {
       saveScannerSettings({ isPauseAfterScanOn: true });
     });
 
-    it("swaps the zoom slider for Scan next and keeps the scan area green", async () => {
+    it("swaps the zoom slider for Scan Next and keeps the scan area green", async () => {
       installFakeCamera({ zoomRange });
       renderScanner();
       await seeUpc(FIRST_UPC);
@@ -352,7 +352,7 @@ describe("The pause after each scan setting", () => {
       expect(getScannedUpcs()).toEqual([FIRST_UPC, SECOND_UPC]);
     });
 
-    it("ignores the same UPC for 5 seconds after Scan next, however long the freeze was", async () => {
+    it("ignores the same UPC for 5 seconds after Scan Next, however long the freeze was", async () => {
       const { getScannedUpcs } = renderScanner();
       await seeUpc(FIRST_UPC);
       await passTime(20_000);
