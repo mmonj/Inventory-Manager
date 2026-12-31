@@ -8,6 +8,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { Layout } from "@client/components/Layout";
 import { NavigationBar } from "@client/components/productLocator/NavigationBar";
 import { useFetch } from "@client/hooks/useFetch";
+import { useLeavePrompt } from "@client/hooks/useLeavePrompt";
 import { createProductLocatorApi } from "@client/util/productLocator/productLocatorApi";
 import {
   type TChainStep,
@@ -39,6 +40,8 @@ export function Template(props: templates.ProductLocatorPlanogramUpdates) {
   const productLocatorApi = createProductLocatorApi(djangoContext.csrf_token);
   const applyFetcher = useFetch<interfaces.IPlanogramUpdateApplied>();
 
+  useLeavePrompt();
+
   function toggleStepCompleted(stepKey: string) {
     setCompletedStepKeys((prev) => {
       const next = new Set(prev);
@@ -49,6 +52,20 @@ export function Template(props: templates.ProductLocatorPlanogramUpdates) {
       }
       return next;
     });
+  }
+
+  function handleSelectUpdate(planogramUpdatePk: number) {
+    if (planogramUpdatePk === selectedUpdatePk) return;
+
+    if (completedStepKeys.size > 0) {
+      const confirmed = window.confirm(
+        "Switch to another planogram update?\n\nThe steps you've checked off on this one will be cleared."
+      );
+      if (!confirmed) return;
+    }
+
+    setSelectedUpdatePk(planogramUpdatePk);
+    setCompletedStepKeys(new Set());
   }
 
   const selectedUpdate =
@@ -99,10 +116,7 @@ export function Template(props: templates.ProductLocatorPlanogramUpdates) {
                     active={selectedUpdatePk === planogramUpdate.pk}
                     disabled={planogramUpdate.status !== "pending"}
                     className={planogramUpdate.status !== "pending" ? "text-muted bg-light" : ""}
-                    onClick={() => {
-                      setSelectedUpdatePk(planogramUpdate.pk);
-                      setCompletedStepKeys(new Set());
-                    }}
+                    onClick={() => handleSelectUpdate(planogramUpdate.pk)}
                   >
                     <div className="d-flex justify-content-between align-items-center">
                       <div>

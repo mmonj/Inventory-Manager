@@ -8,6 +8,7 @@ import { Context, reverse } from "@reactivated";
 import { faCamera, faKeyboard } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 
+import { useLeavePrompt } from "@client/hooks/useLeavePrompt";
 import { TScanErrorCallback, TScanSuccessCallback } from "@client/types";
 
 import { Html5QrcodeScanner, Html5QrcodeSupportedFormats } from "html5-qrcode";
@@ -198,10 +199,6 @@ function Html5QrcodePlugin({
   return <div id={viewportElementId} />;
 }
 
-function askBeforeLeaving(event: BeforeUnloadEvent): void {
-  event.preventDefault();
-}
-
 function subscribeToNothing() {
   return () => {};
 }
@@ -222,13 +219,7 @@ export function BarcodeScanner(props: IScannerProps) {
   // on an untapped page, the camera waits for one.
   const isCameraAllowed = isStartPressed || isPageTapped;
 
-  // Covers every way of leaving the page (Back, any link, reload), so links need no guards of their own
-  useEffect(() => {
-    window.addEventListener("beforeunload", askBeforeLeaving);
-    return () => {
-      window.removeEventListener("beforeunload", askBeforeLeaving);
-    };
-  }, []);
+  useLeavePrompt();
 
   return (
     <div>
