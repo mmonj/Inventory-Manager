@@ -9,6 +9,7 @@ import { faCamera, faKeyboard } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 
 import { BarcodeCameraView } from "@client/components/BarcodeCameraView";
+import { StartScanningButton } from "@client/components/StartScanningButton";
 import { useLeavePrompt } from "@client/hooks/useLeavePrompt";
 import { TScanErrorCallback, TScanSuccessCallback } from "@client/types";
 import { loadBarcodeReader } from "@client/util/barcodeReader";
@@ -138,18 +139,7 @@ export function BarcodeScanner({
 
       <div className="mt-3">
         {activeNavLink === "scanner" && !isCameraAllowed && (
-          <div className="p-3">
-            <Button
-              type="button"
-              variant="primary"
-              size="lg"
-              className="w-100"
-              onClick={() => setIsStartPressed(true)}
-            >
-              <FontAwesomeIcon icon={faCamera} className="me-2" />
-              Start scanning
-            </Button>
-          </div>
+          <StartScanningButton onClick={() => setIsStartPressed(true)} />
         )}
         {activeNavLink === "scanner" && isCameraAllowed && (
           <BarcodeCameraView

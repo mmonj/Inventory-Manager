@@ -1,23 +1,34 @@
-import { BarcodeDetector, ZXING_WASM_VERSION, prepareZXingModule } from "barcode-detector/ponyfill";
+import {
+  BarcodeDetector,
+  ZXING_WASM_VERSION,
+  prepareZXingModule,
+  purgeZXingModule,
+} from "barcode-detector/ponyfill";
 
 // The browser's own BarcodeDetector is never used, so scanning works the same on every phone
 export type TBarcodeReader = BarcodeDetector;
 
 /**
  * Downloads the barcode reader's `.wasm` file from our static files. Repeated calls share one
- * download. Browser only.
+ * download, unless it failed: the next call then starts a new one. Browser only.
  */
 export async function loadBarcodeReader(staticUrl: string): Promise<TBarcodeReader> {
   // The version in the file name keeps a browser from using an outdated cached copy
   const readerFileUrl = `${staticUrl}public/zxing/zxing_reader-${ZXING_WASM_VERSION}.wasm`;
 
-  await prepareZXingModule({
-    overrides: { locateFile: () => readerFileUrl },
-    // Each call makes a new locateFile, which the default comparison would take as a reason to
-    // download the file again
-    equalityFn: () => true,
-    fireImmediately: true,
-  });
+  try {
+    await prepareZXingModule({
+      overrides: { locateFile: () => readerFileUrl },
+      // Each call makes a new locateFile, which the default comparison would take as a reason to
+      // download the file again
+      equalityFn: () => true,
+      fireImmediately: true,
+    });
+  } catch (error) {
+    // The package keeps a failed download, and would hand it out again on every later call
+    purgeZXingModule();
+    throw error;
+  }
 
   // Creating one also starts a download when there hasn't been one, and that would use the CDN. So
   // it has to come after the line above.

@@ -22,6 +22,22 @@ export async function openRearCamera(): Promise<MediaStream> {
   });
 }
 
+/** Says what went wrong and what to do about it, for an error from starting the camera. */
+export function getCameraErrorMessage(error: unknown): string {
+  switch ((error as Partial<Error> | null)?.name) {
+    case "NotAllowedError":
+    case "SecurityError":
+      return "Camera access is blocked. Allow this site to use the camera in your browser's settings, then tap Start scanning. If it stays blocked, reload the page.";
+    case "NotFoundError":
+    case "OverconstrainedError":
+      return "No camera was found on this device.";
+    case "NotReadableError":
+      return "The camera can't be used right now, probably because another app is using it. Close the other app, then tap Start scanning.";
+    default:
+      return "The camera couldn't be started. Tap Start scanning to try again.";
+  }
+}
+
 export function closeCamera(stream: MediaStream): void {
   stream.getTracks().forEach((track) => track.stop());
 }

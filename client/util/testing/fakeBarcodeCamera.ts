@@ -32,12 +32,31 @@ export const ZXING_WASM_VERSION = "9.8.7";
 export const requestedFormats: (string[] | undefined)[] = [];
 export const readerFileUrls: string[] = [];
 
-export const prepareZXingModule = vi.fn(
-  ({ overrides }: { overrides: { locateFile: (fileName: string, prefix: string) => string } }) => {
+let isReaderDownloadable = true;
+let readerModule: Promise<object> | null = null;
+
+export function setIsReaderDownloadable(isDownloadable: boolean): void {
+  isReaderDownloadable = isDownloadable;
+}
+
+/** Like the package, keeps the outcome of the first download, even when it failed. */
+export function prepareZXingModule({
+  overrides,
+}: {
+  overrides: { locateFile: (fileName: string, prefix: string) => string };
+}): Promise<object> {
+  if (readerModule === null) {
     readerFileUrls.push(overrides.locateFile("zxing_reader.wasm", ""));
-    return Promise.resolve({});
+    readerModule = isReaderDownloadable
+      ? Promise.resolve({})
+      : Promise.reject(new Error("Failed to fetch"));
   }
-);
+  return readerModule;
+}
+
+export function purgeZXingModule(): void {
+  readerModule = null;
+}
 
 export class BarcodeDetector {
   constructor(options?: { formats?: string[] }) {
@@ -88,24 +107,48 @@ export function installFakeCamera({ isPageTapped = true, zoomRange }: IFakeCamer
   pendingReads.length = 0;
   requestedFormats.length = 0;
   readerFileUrls.length = 0;
+  isReaderDownloadable = true;
+  readerModule = null;
 
-  const track = {
-    stop: vi.fn(),
-    getCapabilities: () => (zoomRange === undefined ? {} : { zoom: zoomRange }),
-    applyConstraints: vi.fn((_constraints: { advanced: { zoom: number }[] }) => Promise.resolve()),
-  };
-  const stream = { getTracks: () => [track], getVideoTracks: () => [track] };
-  const getUserMedia = vi.fn((_constraints: MediaStreamConstraints) =>
-    Promise.resolve(stream as unknown as MediaStream)
+  const stopTrack = vi.fn();
+  const applyConstraints = vi.fn((_constraints: { advanced: { zoom: number }[] }) =>
+    Promise.resolve()
   );
+  const tracks: FakeTrack[] = [];
+
+  class FakeTrack extends EventTarget {
+    readyState = "live";
+    muted = false;
+    applyConstraints = applyConstraints;
+    getCapabilities = () => (zoomRange === undefined ? {} : { zoom: zoomRange });
+    stop = () => {
+      this.readyState = "ended";
+      stopTrack();
+    };
+  }
+
+  const getUserMedia = vi.fn((_constraints: MediaStreamConstraints) => {
+    const track = new FakeTrack();
+    tracks.push(track);
+    const stream = { getTracks: () => [track], getVideoTracks: () => [track] };
+    return Promise.resolve(stream as unknown as MediaStream);
+  });
   vi.stubGlobal("navigator", {
     userActivation: { hasBeenActive: isPageTapped },
     mediaDevices: { getUserMedia },
   });
 
   // jsdom neither plays video, lays out the page nor draws on a canvas
-  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
-  vi.spyOn(HTMLMediaElement.prototype, "readyState", "get").mockReturnValue(4);
+  const isVideoPaused = vi.spyOn(HTMLMediaElement.prototype, "paused", "get");
+  const playVideo = vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => {
+    isVideoPaused.mockReturnValue(false);
+    return Promise.resolve();
+  });
+  vi.spyOn(HTMLMediaElement.prototype, "readyState", "get").mockImplementation(function (
+    this: HTMLMediaElement
+  ) {
+    return this.srcObject ? 4 : 0;
+  });
   vi.spyOn(HTMLVideoElement.prototype, "videoWidth", "get").mockReturnValue(1920);
   vi.spyOn(HTMLVideoElement.prototype, "videoHeight", "get").mockReturnValue(1080);
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 300));
@@ -115,8 +158,35 @@ export function installFakeCamera({ isPageTapped = true, zoomRange }: IFakeCamer
 
   return {
     getUserMedia,
-    stopTrack: track.stop,
-    getAppliedZooms: () =>
-      track.applyConstraints.mock.calls.map(([{ advanced }]) => advanced[0].zoom),
+    stopTrack,
+    playVideo,
+    isVideoPlaying: () => !document.querySelector("video")!.paused,
+    pauseVideo: () => void isVideoPaused.mockReturnValue(true),
+    getOpenCameraCount: () => tracks.filter(({ readyState }) => readyState === "live").length,
+    /** What the browser does when it takes the camera away. Calling `stop()` fires no event. */
+    endCamera: () =>
+      act(async () => {
+        const track = tracks.at(-1)!;
+        track.readyState = "ended";
+        track.dispatchEvent(new Event("ended"));
+        await Promise.resolve();
+      }),
+    setIsCameraMuted: (isMuted: boolean) =>
+      act(async () => {
+        const track = tracks.at(-1)!;
+        track.muted = isMuted;
+        track.dispatchEvent(new Event(isMuted ? "mute" : "unmute"));
+        await Promise.resolve();
+      }),
+    getAppliedZooms: () => applyConstraints.mock.calls.map(([{ advanced }]) => advanced[0].zoom),
   };
+}
+
+/** Undone by `vi.restoreAllMocks()`. */
+export function setIsPageHidden(isHidden: boolean): Promise<void> {
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue(isHidden ? "hidden" : "visible");
+  return act(async () => {
+    document.dispatchEvent(new Event("visibilitychange"));
+    await Promise.resolve();
+  });
 }

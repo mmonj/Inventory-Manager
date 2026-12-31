@@ -1,20 +1,23 @@
 /// <reference types="vite/client" />
 import React, { useContext, useEffect, useRef, useState } from "react";
 
+import Button from "react-bootstrap/Button";
+
 import { Context } from "@reactivated";
 
 import { ErrorAlert } from "@client/components/ErrorAlert";
+import { StartScanningButton } from "@client/components/StartScanningButton";
 import { TScanErrorCallback, TScanSuccessCallback } from "@client/types";
 import {
   IZoomRange,
   applyZoom,
-  closeCamera,
   copyCrosshairsArea,
+  getCameraErrorMessage,
   getZoomRange,
   limitZoom,
-  openRearCamera,
 } from "@client/util/barcodeCamera";
 import { TBarcodeReader, loadBarcodeReader, readUpc } from "@client/util/barcodeReader";
+import { startCameraSession } from "@client/util/cameraSession";
 
 import "@client/scss/barcode_camera_view.scss";
 
@@ -22,10 +25,15 @@ const MAX_READS_PER_SECOND = 15;
 const SAME_UPC_RESCAN_DELAY_MS = 5000;
 const FLASH_DURATION_MS = 500;
 
-const CAMERA_ERROR_MESSAGE =
-  "The camera couldn't be started. Check that this site is allowed to use it, then reload the page. You can still type UPCs on the Keyboard tab.";
 const READER_ERROR_MESSAGE =
-  "The barcode reader couldn't be loaded. Check your signal, then reload the page. You can still type UPCs on the Keyboard tab.";
+  "The barcode reader couldn't be loaded. Check your signal, then tap Retry.";
+const KEYBOARD_TAB_HINT = "You can still type UPCs on the Keyboard tab.";
+
+interface IProblem {
+  solution: "start scanning" | "retry";
+  // Left out when a tap on Start scanning is probably all it takes
+  message: string | null;
+}
 
 interface IZoomableCamera {
   track: MediaStreamTrack;
@@ -49,7 +57,9 @@ export function BarcodeCameraView({
   onZoomChange,
 }: Props) {
   const djangoContext = useContext(Context);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [problem, setProblem] = useState<IProblem | null>(null);
+  // Changing it starts the camera and the reader over
+  const [startCount, setStartCount] = useState(0);
   const [zoomableCamera, setZoomableCamera] = useState<IZoomableCamera | null>(null);
   const [isFlashing, setIsFlashing] = useState(false);
 
@@ -112,119 +122,127 @@ export function BarcodeCameraView({
     const crosshairs = crosshairsRef.current!;
     const canvas = document.createElement("canvas");
     let hasStopped = false;
-    let stream: MediaStream | null = null;
+    let barcodeReader: TBarcodeReader | null = null;
+    let isReading = false;
     let nextReadTimeoutId: number | undefined;
 
-    // A function, since TypeScript doesn't expect the variable to change during an await
-    function isStopped(): boolean {
-      return hasStopped;
+    // Checked again after a read, since any of these may have changed during it
+    function isReadingAllowed(): boolean {
+      return (
+        !hasStopped && !latestPropsRef.current.isPaused && document.visibilityState !== "hidden"
+      );
     }
 
     function stop(): void {
       hasStopped = true;
       window.clearTimeout(nextReadTimeoutId);
-      if (stream !== null) closeCamera(stream);
-      video.srcObject = null;
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      endCameraSession();
     }
 
-    function fail(message: string, error: unknown): void {
-      if (isStopped()) return;
-      console.error(message, error);
+    function fail(newProblem: IProblem, error: unknown): void {
+      if (hasStopped) return;
+      console.error(newProblem.message ?? "The camera couldn't be restarted.", error);
       stop();
       setZoomableCamera(null);
-      setErrorMessage(message);
+      setProblem(newProblem);
     }
 
-    async function startCamera(): Promise<void> {
-      const openedStream = await openRearCamera();
-      // The view may have closed while the camera was starting
-      if (isStopped()) {
-        closeCamera(openedStream);
-        return;
-      }
+    /** Safe to call at any time: there's never more than one read under way or scheduled. */
+    function scheduleNextRead(delayMs: number): void {
+      window.clearTimeout(nextReadTimeoutId);
+      if (hasStopped || isReading || barcodeReader === null) return;
+      if (document.visibilityState === "hidden") return;
 
-      stream = openedStream;
-      video.srcObject = openedStream;
-      await video.play();
-      if (isStopped()) return;
-
-      const [track] = openedStream.getVideoTracks();
-      const zoomRange = getZoomRange(track);
-      setZoomableCamera(zoomRange === null ? null : { track, zoomRange });
+      const loadedReader = barcodeReader;
+      nextReadTimeoutId = window.setTimeout(() => void readFrame(loadedReader), delayMs);
     }
 
-    async function readFrame(barcodeReader: TBarcodeReader): Promise<void> {
+    async function readFrame(loadedReader: TBarcodeReader): Promise<void> {
       const startTimeMs = performance.now();
       let upc: string | null = null;
+      isReading = true;
 
       try {
-        if (!latestPropsRef.current.isPaused && copyCrosshairsArea(video, crosshairs, canvas)) {
-          upc = await readUpc(barcodeReader, canvas);
+        if (isReadingAllowed() && copyCrosshairsArea(video, crosshairs, canvas)) {
+          upc = await readUpc(loadedReader, canvas);
           if (import.meta.env.DEV) showReadTime(performance.now() - startTimeMs, video);
         }
       } catch (error) {
-        if (!isStopped() && !latestPropsRef.current.isPaused) {
+        if (isReadingAllowed()) {
           latestPropsRef.current.scanErrorCallback(
             error instanceof Error ? error.message : String(error)
           );
         }
       }
-      if (isStopped()) return;
 
-      // Scheduled only now, so reads never overlap
+      isReading = false;
       const elapsedMs = performance.now() - startTimeMs;
-      nextReadTimeoutId = window.setTimeout(
-        () => void readFrame(barcodeReader),
-        Math.max(0, 1000 / MAX_READS_PER_SECOND - elapsedMs)
-      );
+      scheduleNextRead(Math.max(0, 1000 / MAX_READS_PER_SECOND - elapsedMs));
 
-      // Scanning may have been paused during the read
-      if (upc !== null && !latestPropsRef.current.isPaused) handleSighting(upc);
+      if (upc !== null && isReadingAllowed()) handleSighting(upc);
     }
 
-    async function startScanning(): Promise<void> {
-      const cameraStart = startCamera().catch((error: unknown) => {
-        fail(CAMERA_ERROR_MESSAGE, error);
-      });
-
-      try {
-        const barcodeReader = await loadBarcodeReader(djangoContext.STATIC_URL);
-        await cameraStart;
-        if (!isStopped()) await readFrame(barcodeReader);
-      } catch (error) {
-        fail(READER_ERROR_MESSAGE, error);
-      }
+    function handleVisibilityChange(): void {
+      if (document.visibilityState === "hidden") window.clearTimeout(nextReadTimeoutId);
+      else scheduleNextRead(0);
     }
 
-    void startScanning();
+    const endCameraSession = startCameraSession({
+      video,
+      onPlaying: (track) => {
+        const zoomRange = getZoomRange(track);
+        // A new object every time, so the zoom is set again
+        setZoomableCamera(zoomRange === null ? null : { track, zoomRange });
+      },
+      onFailure: (error, wasPlaying) => {
+        // A restart may fail only because browsers want a tap first, so just ask for one
+        const message = wasPlaying ? null : getCameraErrorMessage(error);
+        fail({ solution: "start scanning", message }, error);
+      },
+    });
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    loadBarcodeReader(djangoContext.STATIC_URL).then(
+      (loadedReader) => {
+        barcodeReader = loadedReader;
+        scheduleNextRead(0);
+      },
+      (error: unknown) => fail({ solution: "retry", message: READER_ERROR_MESSAGE }, error)
+    );
+
     return stop;
-  }, [djangoContext.STATIC_URL]);
+  }, [djangoContext.STATIC_URL, startCount]);
 
   useEffect(() => {
     if (zoomableCamera === null) return;
     const { track, zoomRange } = zoomableCamera;
-
-    function applyPreferredZoom(): void {
-      void applyZoom(track, limitZoom(preferredZoom, zoomRange));
-    }
-
-    // Some browsers reset the zoom while the page is hidden
-    function handleVisibilityChange(): void {
-      if (document.visibilityState === "visible") applyPreferredZoom();
-    }
-
-    applyPreferredZoom();
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-    return () => {
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-    };
+    void applyZoom(track, limitZoom(preferredZoom, zoomRange));
   }, [zoomableCamera, preferredZoom]);
 
   const shownZoom =
     zoomableCamera === null ? null : limitZoom(preferredZoom, zoomableCamera.zoomRange);
 
-  if (errorMessage !== null) {
-    return <ErrorAlert errorMessages={[errorMessage]} />;
+  function startOver(): void {
+    setProblem(null);
+    setStartCount((count) => count + 1);
+  }
+
+  if (problem !== null) {
+    return (
+      <div>
+        {problem.message !== null && (
+          <ErrorAlert errorMessages={[problem.message, KEYBOARD_TAB_HINT]} />
+        )}
+        {problem.solution === "retry" ? (
+          <Button type="button" variant="primary" size="lg" className="w-100" onClick={startOver}>
+            Retry
+          </Button>
+        ) : (
+          <StartScanningButton onClick={startOver} />
+        )}
+      </div>
+    );
   }
 
   return (

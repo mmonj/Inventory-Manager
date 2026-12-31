@@ -14,11 +14,12 @@ import {
   failRead,
   getPendingReadCount,
   installFakeCamera,
-  prepareZXingModule,
   readRawValues,
   readerFileUrls,
   requestedFormats,
   seeUpc,
+  setIsPageHidden,
+  setIsReaderDownloadable,
 } from "@client/util/testing/fakeBarcodeCamera";
 
 type TContextValue = React.ContextType<typeof Context>;
@@ -41,6 +42,14 @@ function isLeavePromptRequested(): boolean {
   const beforeUnloadEvent = new Event("beforeunload", { cancelable: true });
   window.dispatchEvent(beforeUnloadEvent);
   return beforeUnloadEvent.defaultPrevented;
+}
+
+async function expectKeyboardToWork(scanSuccessCallback: Mock) {
+  fireEvent.click(screen.getByRole("button", { name: "Keyboard" }));
+  fireEvent.change(screen.getByLabelText("UPC Number"), { target: { value: "012345678905" } });
+  fireEvent.click(screen.getByRole("button", { name: "Submit UPC" }));
+  await act(async () => {});
+  expect(scanSuccessCallback).toHaveBeenCalledExactlyOnceWith("012345678905");
 }
 
 beforeEach(() => {
@@ -444,8 +453,11 @@ describe("BarcodeScanner's camera", () => {
 describe("BarcodeScanner's zoom", () => {
   const zoomRange = { min: 1, max: 5, step: 0.1 };
 
-  function getSlider() {
-    return screen.findByRole<HTMLInputElement>("slider", { name: "Zoom" });
+  async function getSlider() {
+    const slider = await screen.findByRole<HTMLInputElement>("slider", { name: "Zoom" });
+    // The slider can be on screen just before the zoom is set
+    await act(() => Promise.resolve());
+    return slider;
   }
 
   it("starts at 1.5x and follows the slider", async () => {
@@ -494,15 +506,332 @@ describe("BarcodeScanner's zoom", () => {
     const { getAppliedZooms } = installFakeCamera({ zoomRange });
     renderScanner();
     fireEvent.change(await getSlider(), { target: { value: "3" } });
-    const visibilityState = vi.spyOn(document, "visibilityState", "get");
 
-    visibilityState.mockReturnValue("hidden");
-    fireEvent(document, new Event("visibilitychange"));
+    await setIsPageHidden(true);
     expect(getAppliedZooms()).toEqual([1.5, 3]);
 
-    visibilityState.mockReturnValue("visible");
-    fireEvent(document, new Event("visibilitychange"));
+    await setIsPageHidden(false);
     expect(getAppliedZooms()).toEqual([1.5, 3, 3]);
+  });
+});
+
+describe("BarcodeScanner's recovery after the page was hidden", () => {
+  const FIRST_UPC = "012345678905";
+  const SECOND_UPC = "036000291452";
+
+  async function setUpScanning(cameraOptions: Parameters<typeof installFakeCamera>[0] = {}) {
+    const camera = installFakeCamera(cameraOptions);
+    const callbacks = { scanSuccessCallback: vi.fn(), scanErrorCallback: vi.fn() };
+    const { rerender, unmount } = render(getScannerElement(callbacks));
+    await passTime(100);
+    expect(getPendingReadCount()).toBe(1);
+
+    return {
+      ...camera,
+      ...callbacks,
+      unmount,
+      setIsPaused: (isPaused: boolean) => rerender(getScannerElement({ ...callbacks, isPaused })),
+    };
+  }
+
+  function passTime(durationMs: number): Promise<void> {
+    return act(async () => {
+      await vi.advanceTimersByTimeAsync(durationMs);
+    });
+  }
+
+  function getStartButton() {
+    return screen.queryByRole("button", { name: "Start scanning" });
+  }
+
+  /** The next camera to be opened stays pending until `finishOpening` is called. */
+  function holdNextCamera({ getUserMedia }: ReturnType<typeof installFakeCamera>) {
+    const openCamera = getUserMedia.getMockImplementation()!;
+    let finishOpening = () => {};
+    getUserMedia.mockImplementationOnce(
+      (constraints) =>
+        new Promise((resolve) => {
+          finishOpening = () => resolve(openCamera(constraints));
+        })
+    );
+    return {
+      finishOpening: () =>
+        act(async () => {
+          finishOpening();
+          await Promise.resolve();
+        }),
+    };
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  it("stops the reads while hidden, then continues with the same camera", async () => {
+    const { scanSuccessCallback, getUserMedia, stopTrack } = await setUpScanning();
+    await seeUpc(FIRST_UPC);
+
+    await setIsPageHidden(true);
+    await passTime(10_000);
+    expect(getPendingReadCount()).toBe(0);
+
+    await setIsPageHidden(false);
+    await seeUpc(SECOND_UPC);
+    expect(scanSuccessCallback.mock.calls).toEqual([[FIRST_UPC], [SECOND_UPC]]);
+    expect(getUserMedia).toHaveBeenCalledOnce();
+    expect(stopTrack).not.toHaveBeenCalled();
+  });
+
+  it("drops the outcome of a read that was under way when the page was hidden", async () => {
+    const { scanSuccessCallback, scanErrorCallback } = await setUpScanning();
+
+    await setIsPageHidden(true);
+    await seeUpc(FIRST_UPC);
+    await setIsPageHidden(false);
+    await passTime(100);
+    await setIsPageHidden(true);
+    await failRead("Out of memory");
+
+    expect(scanSuccessCallback).not.toHaveBeenCalled();
+    expect(scanErrorCallback).not.toHaveBeenCalled();
+  });
+
+  it("never reads twice at once when the page is hidden and shown quickly", async () => {
+    const { getUserMedia } = await setUpScanning();
+
+    for (let i = 0; i < 5; i++) {
+      await setIsPageHidden(true);
+      await setIsPageHidden(false);
+    }
+    await passTime(1000);
+    expect(getPendingReadCount()).toBe(1);
+
+    await readRawValues();
+    for (let i = 0; i < 5; i++) {
+      await setIsPageHidden(true);
+      await setIsPageHidden(false);
+    }
+    await passTime(1000);
+    expect(getPendingReadCount()).toBe(1);
+    expect(getUserMedia).toHaveBeenCalledOnce();
+  });
+
+  it("restarts a camera that was ended, with the zoom level kept", async () => {
+    const { scanSuccessCallback, getUserMedia, getOpenCameraCount, getAppliedZooms, endCamera } =
+      await setUpScanning({ zoomRange: { min: 1, max: 5, step: 0.1 } });
+    fireEvent.change(screen.getByRole("slider"), { target: { value: "3" } });
+    await readRawValues();
+
+    await setIsPageHidden(true);
+    await endCamera();
+    expect(getUserMedia).toHaveBeenCalledOnce();
+
+    await setIsPageHidden(false);
+    await seeUpc(FIRST_UPC);
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+    expect(getOpenCameraCount()).toBe(1);
+    expect(getAppliedZooms()).toEqual([1.5, 3, 3]);
+    expect(screen.getByRole<HTMLInputElement>("slider").value).toBe("3");
+    expect(scanSuccessCallback).toHaveBeenCalledExactlyOnceWith(FIRST_UPC);
+  });
+
+  it("restarts a camera that ends just after the return", async () => {
+    const { getUserMedia, getOpenCameraCount, endCamera } = await setUpScanning();
+    await setIsPageHidden(true);
+    await setIsPageHidden(false);
+
+    await endCamera();
+
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+    expect(getOpenCameraCount()).toBe(1);
+  });
+
+  it("shows Start scanning when the camera can't be restarted, which then works", async () => {
+    const { scanSuccessCallback, getUserMedia, getOpenCameraCount, endCamera } =
+      await setUpScanning();
+    await readRawValues();
+    await setIsPageHidden(true);
+    await endCamera();
+    getUserMedia.mockRejectedValueOnce(new DOMException("Not now", "NotAllowedError"));
+    expect(getStartButton()).toBeNull();
+
+    await setIsPageHidden(false);
+    expect(getStartButton()).toBeTruthy();
+    // It may only need a tap, so nothing is reported as wrong yet
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    fireEvent.click(getStartButton()!);
+    await seeUpc(FIRST_UPC);
+    expect(getStartButton()).toBeNull();
+    expect(getOpenCameraCount()).toBe(1);
+    expect(scanSuccessCallback).toHaveBeenCalledExactlyOnceWith(FIRST_UPC);
+  });
+
+  it("says what's wrong when Start scanning doesn't help", async () => {
+    const { getUserMedia, endCamera } = await setUpScanning();
+    await setIsPageHidden(true);
+    await endCamera();
+    getUserMedia.mockRejectedValue(new DOMException("In use", "NotReadableError"));
+    await setIsPageHidden(false);
+
+    fireEvent.click(getStartButton()!);
+    await passTime(0);
+
+    expect(screen.getByRole("alert").textContent).toContain("another app");
+    expect(getStartButton()).toBeTruthy();
+  });
+
+  it("plays the preview again when the browser paused it", async () => {
+    const { getUserMedia, pauseVideo, isVideoPlaying } = await setUpScanning();
+    await setIsPageHidden(true);
+    pauseVideo();
+
+    await setIsPageHidden(false);
+
+    expect(isVideoPlaying()).toBe(true);
+    expect(getUserMedia).toHaveBeenCalledOnce();
+  });
+
+  it("restarts the camera when the preview can't be played again", async () => {
+    const { getUserMedia, getOpenCameraCount, playVideo } = await setUpScanning();
+    await setIsPageHidden(true);
+    playVideo.mockRejectedValueOnce(new DOMException("Not now", "NotAllowedError"));
+
+    await setIsPageHidden(false);
+
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+    expect(getOpenCameraCount()).toBe(1);
+    expect(getStartButton()).toBeNull();
+  });
+
+  it("leaves the camera alone when playing fails because the page was hidden again", async () => {
+    const { getUserMedia, playVideo } = await setUpScanning();
+    let interruptPlaying = () => {};
+    playVideo.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          interruptPlaying = () => reject(new DOMException("Interrupted", "AbortError"));
+        })
+    );
+    await setIsPageHidden(true);
+    await setIsPageHidden(false);
+    await setIsPageHidden(true);
+
+    interruptPlaying();
+    await passTime(100);
+    await setIsPageHidden(false);
+
+    expect(getUserMedia).toHaveBeenCalledOnce();
+    expect(getStartButton()).toBeNull();
+  });
+
+  it("shows Start scanning when the restarted camera can't be played either", async () => {
+    const { getOpenCameraCount, playVideo } = await setUpScanning();
+    await setIsPageHidden(true);
+    playVideo.mockRejectedValue(new DOMException("Not now", "NotAllowedError"));
+
+    await setIsPageHidden(false);
+
+    expect(getStartButton()).toBeTruthy();
+    expect(getOpenCameraCount()).toBe(0);
+  });
+
+  it("gives a muted camera a moment to come back before restarting it", async () => {
+    const { getUserMedia, getOpenCameraCount, setIsCameraMuted } = await setUpScanning();
+
+    await setIsPageHidden(true);
+    await setIsCameraMuted(true);
+    await setIsPageHidden(false);
+    await passTime(500);
+    await setIsCameraMuted(false);
+    await passTime(10_000);
+    expect(getUserMedia).toHaveBeenCalledOnce();
+
+    await setIsPageHidden(true);
+    await setIsCameraMuted(true);
+    await setIsPageHidden(false);
+    await passTime(5000);
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+    expect(getOpenCameraCount()).toBe(1);
+  });
+
+  it("opens one camera when the page is hidden and shown during a restart", async () => {
+    const camera = await setUpScanning();
+    await setIsPageHidden(true);
+    await camera.endCamera();
+    const { finishOpening } = holdNextCamera(camera);
+
+    await setIsPageHidden(false);
+    await setIsPageHidden(true);
+    await setIsPageHidden(false);
+    await finishOpening();
+    await passTime(1000);
+
+    expect(camera.getUserMedia).toHaveBeenCalledTimes(2);
+    expect(camera.getOpenCameraCount()).toBe(1);
+    expect(getPendingReadCount()).toBe(1);
+  });
+
+  it("turns the camera off when the scanner goes away during a restart", async () => {
+    const camera = await setUpScanning();
+    await setIsPageHidden(true);
+    await camera.endCamera();
+    const { finishOpening } = holdNextCamera(camera);
+    await setIsPageHidden(false);
+
+    camera.unmount();
+    await finishOpening();
+    await setIsPageHidden(true);
+    await setIsPageHidden(false);
+
+    expect(camera.getUserMedia).toHaveBeenCalledTimes(2);
+    expect(camera.getOpenCameraCount()).toBe(0);
+  });
+
+  it("tries again on return when the camera failed to start while hidden", async () => {
+    const { getUserMedia } = installFakeCamera();
+    getUserMedia.mockRejectedValueOnce(new DOMException("Hidden", "NotReadableError"));
+    const scanSuccessCallback = vi.fn();
+    await setIsPageHidden(true);
+    renderScanner(scanSuccessCallback);
+    await passTime(100);
+
+    await setIsPageHidden(false);
+    await seeUpc(FIRST_UPC);
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(scanSuccessCallback).toHaveBeenCalledExactlyOnceWith(FIRST_UPC);
+  });
+
+  it("stays paused on return, and stays hidden when pausing ends", async () => {
+    const { scanSuccessCallback, setIsPaused } = await setUpScanning();
+    await readRawValues();
+
+    setIsPaused(true);
+    await setIsPageHidden(true);
+    await setIsPageHidden(false);
+    await passTime(1000);
+    expect(getPendingReadCount()).toBe(0);
+
+    await setIsPageHidden(true);
+    setIsPaused(false);
+    await passTime(1000);
+    expect(getPendingReadCount()).toBe(0);
+
+    await setIsPageHidden(false);
+    await seeUpc(FIRST_UPC);
+    expect(scanSuccessCallback).toHaveBeenCalledExactlyOnceWith(FIRST_UPC);
+  });
+
+  it("leaves the Keyboard tab working when the camera can't be restarted", async () => {
+    const { scanSuccessCallback, getUserMedia, endCamera } = await setUpScanning();
+    await setIsPageHidden(true);
+    await endCamera();
+    getUserMedia.mockRejectedValue(new DOMException("Not now", "NotAllowedError"));
+    await setIsPageHidden(false);
+
+    await expectKeyboardToWork(scanSuccessCallback);
   });
 });
 
@@ -511,32 +840,63 @@ describe("BarcodeScanner's failures", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
 
-  async function expectKeyboardToWork(scanSuccessCallback: Mock) {
-    fireEvent.click(screen.getByRole("button", { name: "Keyboard" }));
-    fireEvent.change(screen.getByLabelText("UPC Number"), { target: { value: "012345678905" } });
-    fireEvent.click(screen.getByRole("button", { name: "Submit UPC" }));
-    await act(async () => {});
-    expect(scanSuccessCallback).toHaveBeenCalledExactlyOnceWith("012345678905");
-  }
-
-  it("shows a message when the camera can't start", async () => {
+  it.each([
+    ["access is blocked", "NotAllowedError", "Camera access is blocked"],
+    ["there is none", "NotFoundError", "No camera was found"],
+    ["another app is using it", "NotReadableError", "another app"],
+    ["something else goes wrong", "AbortError", "The camera couldn't be started"],
+  ])("shows a message about the camera when %s", async (_description, errorName, message) => {
     const { getUserMedia } = installFakeCamera();
-    getUserMedia.mockRejectedValue(new DOMException("Permission denied", "NotAllowedError"));
+    getUserMedia.mockRejectedValue(new DOMException("Failed", errorName));
     const scanSuccessCallback = vi.fn();
     renderScanner(scanSuccessCallback);
 
-    expect((await screen.findByRole("alert")).textContent).toContain("The camera couldn't be");
+    expect((await screen.findByRole("alert")).textContent).toContain(message);
     await expectKeyboardToWork(scanSuccessCallback);
+  });
+
+  it("starts the camera from Start scanning once the problem is fixed", async () => {
+    const { getUserMedia } = installFakeCamera();
+    getUserMedia.mockRejectedValueOnce(new DOMException("In use", "NotReadableError"));
+    const scanSuccessCallback = vi.fn();
+    renderScanner(scanSuccessCallback);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Start scanning" }));
+    await seeUpc("012345678905");
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(scanSuccessCallback).toHaveBeenCalledExactlyOnceWith("012345678905");
   });
 
   it("shows a message and turns the camera off when the reader can't be loaded", async () => {
     const { stopTrack } = installFakeCamera();
-    prepareZXingModule.mockImplementation(() => Promise.reject(new Error("Failed to fetch")));
+    setIsReaderDownloadable(false);
     const scanSuccessCallback = vi.fn();
     renderScanner(scanSuccessCallback);
 
     expect((await screen.findByRole("alert")).textContent).toContain("The barcode reader couldn't");
     expect(stopTrack).toHaveBeenCalledOnce();
     await expectKeyboardToWork(scanSuccessCallback);
+  });
+
+  it("downloads the reader again on Retry, then scans", async () => {
+    setIsReaderDownloadable(false);
+    const scanSuccessCallback = vi.fn();
+    renderScanner(scanSuccessCallback);
+    const failedRetryButton = await screen.findByRole("button", { name: "Retry" });
+    expect(readerFileUrls).toHaveLength(1);
+
+    fireEvent.click(failedRetryButton);
+    expect(screen.queryByRole("alert")).toBeNull();
+    await screen.findByRole("alert");
+    expect(readerFileUrls).toHaveLength(2);
+
+    setIsReaderDownloadable(true);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await seeUpc("012345678905");
+
+    expect(readerFileUrls).toHaveLength(3);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(scanSuccessCallback).toHaveBeenCalledExactlyOnceWith("012345678905");
   });
 });
