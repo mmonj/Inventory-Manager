@@ -8,22 +8,19 @@ import { Context, reverse } from "@reactivated";
 import { faCamera, faKeyboard } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 
+import { BarcodeCameraView } from "@client/components/BarcodeCameraView";
 import { useLeavePrompt } from "@client/hooks/useLeavePrompt";
 import { TScanErrorCallback, TScanSuccessCallback } from "@client/types";
-
-import { Html5QrcodeScanner, Html5QrcodeSupportedFormats } from "html5-qrcode";
-import { Html5QrcodeScannerConfig } from "html5-qrcode/esm/html5-qrcode-scanner";
+import { loadBarcodeReader } from "@client/util/barcodeReader";
 
 type TNavLinkType = "scanner" | "keyboard";
+
+// Lets the phone be held far enough away for the camera to focus
+const INITIAL_ZOOM = 1.5;
 
 interface IScannerProps {
   scanSuccessCallback: TScanSuccessCallback;
   scanErrorCallback: TScanErrorCallback;
-}
-
-interface IHtml5PluginProps extends IScannerProps {
-  scannerZoom: number;
-  setScannerZoom: React.Dispatch<React.SetStateAction<number>>;
 }
 
 function ProductLoggerKeyboard({
@@ -77,128 +74,6 @@ function ProductLoggerKeyboard({
   );
 }
 
-function Html5QrcodePlugin({
-  scanSuccessCallback,
-  scanErrorCallback,
-  scannerZoom,
-  setScannerZoom,
-}: IHtml5PluginProps) {
-  const djangoContext = useContext(Context);
-
-  const scanSoundRef = useRef<HTMLAudioElement | null>(null);
-  const scannerRef = useRef<Html5QrcodeScanner | null>(null);
-  const lastSightingRef = useRef({ upc: "", timeSeenMs: 0 });
-
-  const viewportElementId = "scanner-viewport-container";
-  const scannerSliderSelector = "html5-qrcode-input-range-zoom";
-  const sameUpcRescanDelayMs = 5000;
-
-  function initialScanSuccessCallback(decodedText: string): void {
-    const previousSighting = lastSightingRef.current;
-    const timeSeenMs = Date.now();
-    // Updated even when the scan is ignored, so a barcode held in view never scans twice
-    lastSightingRef.current = { upc: decodedText, timeSeenMs };
-
-    if (
-      decodedText === previousSighting.upc &&
-      timeSeenMs - previousSighting.timeSeenMs < sameUpcRescanDelayMs
-    ) {
-      return;
-    }
-
-    // The sound may need a download, so without signal it can stall or fail. The scan can't wait on it.
-    scanSoundRef.current?.play().catch((error: unknown) => {
-      console.error("Failed to play the scan sound. ", error);
-    });
-    console.log(`Sent ${decodedText} to scanSuccessCallback`);
-    void scanSuccessCallback(decodedText);
-  }
-
-  // when component mounts
-  useEffect(() => {
-    scanSoundRef.current = new Audio(
-      djangoContext.STATIC_URL + "public/stock_tracker/scan_sound.ogg"
-    );
-
-    const config: Html5QrcodeScannerConfig = {
-      showZoomSliderIfSupported: true,
-      defaultZoomValueIfSupported: 2.0,
-      fps: 2,
-      // qrbox: QrDimensionFunction,
-      formatsToSupport: [Html5QrcodeSupportedFormats.UPC_A],
-      useBarCodeDetectorIfSupported: true,
-      videoConstraints: {
-        facingMode: "environment",
-      },
-    };
-
-    const scanner = new Html5QrcodeScanner(viewportElementId, config, true);
-    scanner.render(initialScanSuccessCallback, scanErrorCallback);
-    scannerRef.current = scanner;
-
-    // cleanup function when component will unmount
-    return () => {
-      console.log("unmounted");
-      scannerRef.current = null;
-      setTimeout(() => {
-        scanner.clear().catch((error) => {
-          console.error("Failed to clear html5QrcodeScanner. ", error);
-        });
-      }, 1000);
-    };
-  }, []);
-
-  // Some browsers/OSes reset applied camera constraints (e.g. zoom) once the video track is
-  // backgrounded, so re-apply the current zoom whenever the tab/app becomes visible again. The
-  // zoom slider element's displayed value is reset separately here too -- it's driven by its own
-  // "input" event listener below, which only fires on user interaction, so it wouldn't otherwise
-  // notice the browser silently resetting the underlying track's zoom.
-  useEffect(() => {
-    function handleVisibilityChange() {
-      if (document.visibilityState !== "visible" || scannerRef.current === null) return;
-
-      scannerRef.current
-        .applyVideoConstraints({
-          advanced: [{ zoom: scannerZoom }],
-        } as unknown as MediaTrackConstraints)
-        .then(() => {
-          const inputElm = document.querySelector<HTMLInputElement>(scannerSliderSelector);
-          if (inputElm !== null) {
-            inputElm.value = String(scannerZoom);
-          }
-        })
-        .catch((error: unknown) => {
-          console.error("Failed to re-apply zoom after visibility change. ", error);
-        });
-    }
-
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-    return () => {
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-    };
-  }, [scannerZoom, scannerSliderSelector]);
-
-  // sync zoom state with scanner's zoom slider element
-  useEffect(() => {
-    function handleInput(e: Event) {
-      const target = e.target as HTMLInputElement;
-      setScannerZoom(Number(target.value));
-    }
-
-    const inputElm = document.querySelector<HTMLInputElement>(scannerSliderSelector);
-    if (inputElm === null) return;
-
-    inputElm.value = String(scannerZoom);
-
-    inputElm.addEventListener("input", handleInput);
-    return () => {
-      inputElm.removeEventListener("input", handleInput);
-    };
-  }, [scannerZoom, scannerSliderSelector, setScannerZoom]);
-
-  return <div id={viewportElementId} />;
-}
-
 function subscribeToNothing() {
   return () => {};
 }
@@ -210,8 +85,9 @@ function hasPageBeenTapped(): boolean {
 }
 
 export function BarcodeScanner(props: IScannerProps) {
+  const djangoContext = useContext(Context);
   const [activeNavLink, setActiveNavLink] = useState<TNavLinkType>("scanner");
-  const [scannerZoom, setScannerZoom] = useState(2);
+  const [scannerZoom, setScannerZoom] = useState(INITIAL_ZOOM);
   const [isStartPressed, setIsStartPressed] = useState(false);
   const isPageTapped = useSyncExternalStore(subscribeToNothing, hasPageBeenTapped, () => false);
 
@@ -220,6 +96,12 @@ export function BarcodeScanner(props: IScannerProps) {
   const isCameraAllowed = isStartPressed || isPageTapped;
 
   useLeavePrompt();
+
+  // Started before the camera is, since signal in stores is unreliable. The camera view waits for
+  // the same download and shows the error if it fails.
+  useEffect(() => {
+    loadBarcodeReader(djangoContext.STATIC_URL).catch(() => {});
+  }, [djangoContext.STATIC_URL]);
 
   return (
     <div>
@@ -264,7 +146,7 @@ export function BarcodeScanner(props: IScannerProps) {
           </div>
         )}
         {activeNavLink === "scanner" && isCameraAllowed && (
-          <Html5QrcodePlugin {...props} scannerZoom={scannerZoom} setScannerZoom={setScannerZoom} />
+          <BarcodeCameraView {...props} preferredZoom={scannerZoom} onZoomChange={setScannerZoom} />
         )}
         {activeNavLink === "keyboard" && (
           <ProductLoggerKeyboard scanSuccessCallback={props.scanSuccessCallback} />

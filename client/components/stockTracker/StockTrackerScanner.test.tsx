@@ -7,21 +7,14 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Context, templates } from "@reactivated";
 
 import { Template } from "@client/templates/StockTrackerScanner";
+import { installFakeCamera, seeUpc } from "@client/util/testing/fakeBarcodeCamera";
 
 type TContextValue = React.ContextType<typeof Context>;
 
 const FIRST_UPC = "012345678905";
 const SECOND_UPC = "036000291452";
 
-const { startCamera } = vi.hoisted(() => ({ startCamera: vi.fn() }));
-
-vi.mock("html5-qrcode", () => ({
-  Html5QrcodeScanner: class {
-    render = startCamera;
-    clear = () => Promise.resolve();
-  },
-  Html5QrcodeSupportedFormats: { UPC_A: 14 },
-}));
+vi.mock("barcode-detector/ponyfill", () => import("@client/util/testing/fakeBarcodeCamera"));
 
 // The navbar and store picker need server data that has no bearing on the scanned list
 vi.mock("@client/components/Layout", () => ({
@@ -44,7 +37,7 @@ function replyToScan(_url: string, init: RequestInit) {
 }
 
 beforeEach(() => {
-  vi.stubGlobal("navigator", { userActivation: { hasBeenActive: true } });
+  installFakeCamera();
   vi.stubGlobal("fetch", vi.fn(replyToScan));
   vi.stubGlobal(
     "Audio",
@@ -58,6 +51,7 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 it("moves a re-scanned product to the top of the list instead of listing it twice", async () => {
@@ -70,11 +64,10 @@ it("moves a re-scanned product to the top of the list instead of listing it twic
     </Context.Provider>
   );
   fireEvent.click(screen.getByRole("button", { name: "Pick store" }));
-  const reportCameraSighting = startCamera.mock.calls[0][0] as (upc: string) => void;
 
   for (const upc of [FIRST_UPC, SECOND_UPC, FIRST_UPC]) {
     await act(async () => {
-      reportCameraSighting(upc);
+      await seeUpc(upc);
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
   }

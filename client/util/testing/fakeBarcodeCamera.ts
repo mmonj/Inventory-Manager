@@ -1,0 +1,119 @@
+import { vi } from "vitest";
+
+// Stands in for the two things a scanner test can't have: a camera, and the `barcode-detector`
+// package. A test file replaces the package with this module:
+//   vi.mock("barcode-detector/ponyfill", () => import("@client/util/testing/fakeBarcodeCamera"));
+
+interface IZoomRange {
+  min: number;
+  max: number;
+  step: number;
+}
+
+interface IFakeCameraOptions {
+  isPageTapped?: boolean;
+  zoomRange?: IZoomRange;
+}
+
+interface IDetectedBarcode {
+  rawValue: string;
+}
+
+interface IPendingRead {
+  resolve: (barcodes: IDetectedBarcode[]) => void;
+  reject: (error: Error) => void;
+}
+
+const pendingReads: IPendingRead[] = [];
+
+export const ZXING_WASM_VERSION = "9.8.7";
+
+export const requestedFormats: (string[] | undefined)[] = [];
+export const readerFileUrls: string[] = [];
+
+export const prepareZXingModule = vi.fn(
+  ({ overrides }: { overrides: { locateFile: (fileName: string, prefix: string) => string } }) => {
+    readerFileUrls.push(overrides.locateFile("zxing_reader.wasm", ""));
+    return Promise.resolve({});
+  }
+);
+
+export class BarcodeDetector {
+  constructor(options?: { formats?: string[] }) {
+    requestedFormats.push(options?.formats);
+  }
+
+  detect(): Promise<IDetectedBarcode[]> {
+    return new Promise((resolve, reject) => pendingReads.push({ resolve, reject }));
+  }
+}
+
+export function getPendingReadCount(): number {
+  return pendingReads.length;
+}
+
+async function finishNextRead(finish: (pendingRead: IPendingRead) => void): Promise<void> {
+  // Moves the clock along by as little as it takes for the next read to start
+  for (let waitedMs = 0; pendingReads.length === 0; waitedMs++) {
+    if (waitedMs > 1000) throw new Error("The scanner isn't reading");
+
+    if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(1);
+    else await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+
+  finish(pendingReads.shift()!);
+  // Lets the scanner handle the outcome
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+}
+
+/** Finishes the current read with these values, exactly as the package reports them. */
+export function readRawValues(...rawValues: string[]): Promise<void> {
+  return finishNextRead(({ resolve }) => resolve(rawValues.map((rawValue) => ({ rawValue }))));
+}
+
+/** The package reports a UPC with an extra leading zero. */
+export function seeUpc(upc: string): Promise<void> {
+  return readRawValues(`0${upc}`);
+}
+
+export function failRead(errorMessage: string): Promise<void> {
+  return finishNextRead(({ reject }) => reject(new Error(errorMessage)));
+}
+
+/** Undone by `vi.unstubAllGlobals()` and `vi.restoreAllMocks()`. */
+export function installFakeCamera({ isPageTapped = true, zoomRange }: IFakeCameraOptions = {}) {
+  pendingReads.length = 0;
+  requestedFormats.length = 0;
+  readerFileUrls.length = 0;
+
+  const track = {
+    stop: vi.fn(),
+    getCapabilities: () => (zoomRange === undefined ? {} : { zoom: zoomRange }),
+    applyConstraints: vi.fn((_constraints: { advanced: { zoom: number }[] }) => Promise.resolve()),
+  };
+  const stream = { getTracks: () => [track], getVideoTracks: () => [track] };
+  const getUserMedia = vi.fn((_constraints: MediaStreamConstraints) =>
+    Promise.resolve(stream as unknown as MediaStream)
+  );
+  vi.stubGlobal("navigator", {
+    userActivation: { hasBeenActive: isPageTapped },
+    mediaDevices: { getUserMedia },
+  });
+
+  // jsdom neither plays video, lays out the page nor draws on a canvas
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+  vi.spyOn(HTMLMediaElement.prototype, "readyState", "get").mockReturnValue(4);
+  vi.spyOn(HTMLVideoElement.prototype, "videoWidth", "get").mockReturnValue(1920);
+  vi.spyOn(HTMLVideoElement.prototype, "videoHeight", "get").mockReturnValue(1080);
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 300));
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+    drawImage: () => {},
+  } as unknown as null);
+
+  return {
+    getUserMedia,
+    stopTrack: track.stop,
+    getAppliedZooms: () =>
+      track.applyConstraints.mock.calls.map(([{ advanced }]) => advanced[0].zoom),
+  };
+}

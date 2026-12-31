@@ -49,7 +49,7 @@ export function StoreScanner({ store, openingSnapshot }: Props) {
   // Add Location keeps what it was opened with, so a snapshot refresh can't change it under the rep
   const [assignmentForm, setAssignmentForm] = useState<IAssignmentForm | null>(null);
 
-  // Created once, since picking a store reloads the page and BarcodeScanner keeps its first callback
+  // Created once, since picking a store reloads the page
   const [productLookup] = useState(() => {
     const productLocatorApi = createProductLocatorApi(djangoContext.csrf_token);
     return createProductLookup(openingSnapshot, async (signal) => {
