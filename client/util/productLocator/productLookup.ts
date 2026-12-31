@@ -1,7 +1,9 @@
 import { interfaces } from "@reactivated";
 
-import { getErrorMessages } from "@client/util/commonUtil";
+import { FetchError, getErrorMessages } from "@client/util/commonUtil";
 import { getUpcProblem } from "@client/util/productLocator/upcUtil";
+
+const REFRESH_TIME_LIMIT_SECONDS = 60;
 
 export type THomeLocationSnapshot = interfaces.IHomeLocationSnapshot["snapshot"];
 export type TProductAtStore = THomeLocationSnapshot["products"][number];
@@ -33,11 +35,12 @@ export function isAssignableLookup(lookup: TProductLookup): lookup is TAssignabl
 
 /**
  * Resolves scanned UPCs from a Home Location Snapshot, so scanning works without signal. The server
- * is only asked when the rep refreshes the snapshot. `downloadSnapshot` rejects when that fails.
+ * is only asked when the rep refreshes the snapshot. `downloadSnapshot` rejects when that fails, or
+ * when its signal aborts it for taking too long.
  */
 export function createProductLookup(
   openingSnapshot: THomeLocationSnapshot,
-  downloadSnapshot: () => Promise<THomeLocationSnapshot>
+  downloadSnapshot: (signal: AbortSignal) => Promise<THomeLocationSnapshot>
 ) {
   let productsByUpc = mapByUpc(openingSnapshot.products);
   // A snapshot on its way may have been taken before these were saved
@@ -106,8 +109,17 @@ export function createProductLookup(
       productsSavedDuringRefresh = [];
       updateState({ isRefreshing: true, refreshErrorMessages: [] });
 
+      const abortController = new AbortController();
+      const timeLimitTimer = setTimeout(() => {
+        abortController.abort(
+          new FetchError([
+            `No reply after ${REFRESH_TIME_LIMIT_SECONDS} seconds. Try again with a better signal.`,
+          ])
+        );
+      }, REFRESH_TIME_LIMIT_SECONDS * 1000);
+
       try {
-        const newSnapshot = await downloadSnapshot();
+        const newSnapshot = await downloadSnapshot(abortController.signal);
         productsByUpc = mapByUpc([...newSnapshot.products, ...productsSavedDuringRefresh]);
         updateState({
           lookup: repeatLookup(),
@@ -120,6 +132,8 @@ export function createProductLookup(
           isRefreshing: false,
           refreshErrorMessages: getErrorMessages(error as Error),
         });
+      } finally {
+        clearTimeout(timeLimitTimer);
       }
     },
   };

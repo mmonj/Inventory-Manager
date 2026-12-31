@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { FetchError } from "@client/util/commonUtil";
 
@@ -43,9 +43,11 @@ function createScanner() {
   const downloads: IPendingDownload[] = [];
   const productLookup = createProductLookup(
     createSnapshot(),
-    () =>
+    (signal) =>
       new Promise((resolve, reject) => {
         downloads.push({ resolve, reject });
+        // As fetch does when its request is aborted
+        signal.addEventListener("abort", () => reject(signal.reason as Error));
       })
   );
 
@@ -231,6 +233,36 @@ describe("refreshSnapshot", () => {
     await refresh;
 
     expect(getLookup()).toMatchObject({ product: { home_locations: [{ name: "C3" }] } });
+  });
+
+  describe("on a stalled connection", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("gives up after 60 seconds, and can be tried again", async () => {
+      vi.useFakeTimers();
+      const { productLookup, downloads } = createScanner();
+
+      void productLookup.refreshSnapshot();
+      await vi.advanceTimersByTimeAsync(59_000);
+      expect(productLookup.getState().isRefreshing).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(productLookup.getState()).toMatchObject({
+        isRefreshing: false,
+        takenAtMs: 1000,
+        refreshErrorMessages: ["No reply after 60 seconds. Try again with a better signal."],
+      });
+
+      // The first refresh's time limit must not carry over to this one
+      const retriedRefresh = productLookup.refreshSnapshot();
+      await vi.advanceTimersByTimeAsync(59_000);
+      downloads[1].resolve(newSnapshot);
+      await retriedRefresh;
+
+      expect(productLookup.getState()).toMatchObject({ takenAtMs: 2000, refreshErrorMessages: [] });
+    });
   });
 
   it("downloads once when asked again while already refreshing", () => {

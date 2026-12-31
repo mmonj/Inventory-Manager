@@ -191,7 +191,8 @@ export function fetchByReactivated<T>(
   csrfToken: string,
   method: string,
   payloadBody?: BodyInit,
-  contentType?: string
+  contentType?: string,
+  signal?: AbortSignal
 ): ApiPromise<T>;
 /** Sends `body` as JSON, so its type is checked against the request type given as `TBody`. */
 export function fetchByReactivated<TResponse, TBody extends object>(
@@ -205,7 +206,8 @@ export function fetchByReactivated<T>(
   csrfToken: string,
   method: string,
   payloadBody: BodyInit | object | undefined = undefined,
-  contentType = "application/json"
+  contentType = "application/json",
+  signal?: AbortSignal
 ): ApiPromise<T> {
   const headers = {
     Accept: "application/json",
@@ -220,5 +222,6 @@ export function fetchByReactivated<T>(
         ? payloadBody
         : JSON.stringify(payloadBody),
     headers: headers,
+    signal,
   });
 }

@@ -20,11 +20,17 @@ export function createProductLocatorApi(csrfToken: string) {
       return fetchByReactivated<interfaces.IProductLocations>(lookupUrl, csrfToken, "GET");
     },
 
-    getHomeLocationSnapshot(storeId: number): ApiPromise<interfaces.IHomeLocationSnapshot> {
+    getHomeLocationSnapshot(
+      storeId: number,
+      signal: AbortSignal
+    ): ApiPromise<interfaces.IHomeLocationSnapshot> {
       return fetchByReactivated<interfaces.IHomeLocationSnapshot>(
         reverse("product_locator:get_home_location_snapshot", { store_id: storeId }),
         csrfToken,
-        "GET"
+        "GET",
+        undefined,
+        undefined,
+        signal
       );
     },
 

@@ -52,8 +52,10 @@ export function StoreScanner({ store, openingSnapshot }: Props) {
   // Created once, since picking a store reloads the page and BarcodeScanner keeps its first callback
   const [productLookup] = useState(() => {
     const productLocatorApi = createProductLocatorApi(djangoContext.csrf_token);
-    return createProductLookup(openingSnapshot, async () => {
-      const reply = await fetchJsonOrThrow(productLocatorApi.getHomeLocationSnapshot(store.pk));
+    return createProductLookup(openingSnapshot, async (signal) => {
+      const reply = await fetchJsonOrThrow(
+        productLocatorApi.getHomeLocationSnapshot(store.pk, signal)
+      );
       return reply.snapshot;
     });
   });
