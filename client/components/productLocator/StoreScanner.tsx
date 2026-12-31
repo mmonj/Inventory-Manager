@@ -96,7 +96,7 @@ export function StoreScanner({ store, openingSnapshot }: Props) {
 
   return (
     <>
-      <section id="scanner-container" className="mw-rem-60 mx-auto">
+      <section>
         <Card className="shadow-sm border-0 mb-4">
           <Card.Header className="bg-primary text-white py-3">
             <h5 className="card-title text-dark text-center mb-0 fw-bold">
@@ -104,7 +104,7 @@ export function StoreScanner({ store, openingSnapshot }: Props) {
               {store.name}
             </h5>
           </Card.Header>
-          <Card.Body className="p-4">
+          <Card.Body className="py-3 px-2">
             <SnapshotStatus
               takenAtMs={takenAtMs}
               isRefreshing={isRefreshing}

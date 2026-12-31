@@ -21,8 +21,8 @@ function handleStoreSubmission(storePk: string): void {
 export function Template({ stores, store, snapshot }: templates.ProductLocatorScanner) {
   return (
     <Layout title="Product Locator" navbar={<NavigationBar />}>
-      <div className="min-vh-100 py-4">
-        <section id="store-select-container" className="mw-rem-60 mx-auto px-3">
+      <div className="min-vh-100 py-2">
+        <section className="mw-rem-60 mx-auto px-2">
           {store !== null && snapshot !== null ? (
             <StoreScanner store={store} openingSnapshot={snapshot} />
           ) : (

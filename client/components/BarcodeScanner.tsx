@@ -114,7 +114,7 @@ export function BarcodeScanner({
 
   return (
     <div>
-      <Nav className="justify-content-center mb-3" variant="pills">
+      <Nav className="justify-content-center mb-1" variant="pills">
         <Nav.Item>
           <Nav.Link
             eventKey="scanner"
@@ -139,7 +139,7 @@ export function BarcodeScanner({
         </Nav.Item>
       </Nav>
 
-      <div className="mt-3">
+      <div>
         {activeNavLink === "scanner" && !isCameraAllowed && (
           <StartScanningButton onClick={() => setIsStartPressed(true)} />
         )}
