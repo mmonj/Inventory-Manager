@@ -16,7 +16,7 @@ import { TScanErrorCallback, TScanSuccessCallback } from "@client/types";
 import {
   IZoomRange,
   applyZoom,
-  copyCrosshairsArea,
+  copyScanArea,
   getCameraErrorMessage,
   getZoomRange,
   limitZoom,
@@ -89,7 +89,7 @@ export function BarcodeCameraView({
   const [isIdle, setIsIdle] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement>(null);
-  const crosshairsRef = useRef<HTMLDivElement>(null);
+  const scanAreaRef = useRef<HTMLDivElement>(null);
   const readTimeRef = useRef<HTMLDivElement>(null);
   const cameraSessionRef = useRef<ICameraSession | null>(null);
   const flashTimeoutIdRef = useRef<number | undefined>(undefined);
@@ -115,7 +115,7 @@ export function BarcodeCameraView({
     onIdle: () => setIsIdle(true),
   });
 
-  function flashCrosshairs(): void {
+  function flashScanArea(): void {
     window.clearTimeout(flashTimeoutIdRef.current);
     setIsFlashing(true);
     flashTimeoutIdRef.current = window.setTimeout(() => setIsFlashing(false), FLASH_DURATION_MS);
@@ -145,7 +145,7 @@ export function BarcodeCameraView({
     if (isStillInView) return false;
 
     restartIdleTimeout();
-    flashCrosshairs();
+    flashScanArea();
     if (latestPropsRef.current.settings.isSoundOn) latestPropsRef.current.playScanSound();
     void latestPropsRef.current.scanSuccessCallback(upc);
     return true;
@@ -185,7 +185,7 @@ export function BarcodeCameraView({
     if (isIdle) return;
 
     const video = videoRef.current!;
-    const crosshairs = crosshairsRef.current!;
+    const scanArea = scanAreaRef.current!;
     const canvas = document.createElement("canvas");
     let hasStopped = false;
     let barcodeReader: TBarcodeReader | null = null;
@@ -243,7 +243,7 @@ export function BarcodeCameraView({
       }
 
       try {
-        if (isReadingAllowed() && copyCrosshairsArea(video, crosshairs, canvas)) {
+        if (isReadingAllowed() && copyScanArea(video, scanArea, canvas)) {
           upc = await readUpc(loadedReader, canvas);
           if (import.meta.env.DEV) showReadTime(performance.now() - startTimeMs, video);
         }
@@ -373,10 +373,10 @@ export function BarcodeCameraView({
               playsInline
             />
             <div
-              ref={crosshairsRef}
+              ref={scanAreaRef}
               className={
-                `barcode-camera-view__crosshairs barcode-camera-view__crosshairs--${settings.crosshairsWidth}` +
-                (isFlashing || isFrozen ? " barcode-camera-view__crosshairs--read" : "")
+                `barcode-camera-view__scan-area barcode-camera-view__scan-area--${settings.scanAreaWidth}` +
+                (isFlashing || isFrozen ? " barcode-camera-view__scan-area--read" : "")
               }
             />
             {isFrozen && (

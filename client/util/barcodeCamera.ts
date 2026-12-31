@@ -11,8 +11,8 @@ interface IZoomCapabilities {
 
 const DEFAULT_ZOOM_STEP = 0.1;
 
-// How far past each side of the crosshairs is still read, as a fraction of their size
-const CROSSHAIRS_MARGIN = 0.1;
+// How far past each side of the scan area is still read, as a fraction of its size
+const SCAN_AREA_MARGIN = 0.1;
 
 export async function openRearCamera(): Promise<MediaStream> {
   // Plain values are preferences, so a camera that can't meet them is still used
@@ -70,18 +70,18 @@ export async function applyZoom(track: MediaStreamTrack, zoom: number): Promise<
 }
 
 /**
- * Copies the part of the video inside the crosshairs, plus a small margin, onto the canvas at the
+ * Copies the part of the video inside the scan area, plus a small margin, onto the canvas at the
  * camera's resolution. Returns false when there is no frame to copy yet.
  */
-export function copyCrosshairsArea(
+export function copyScanArea(
   video: HTMLVideoElement,
-  crosshairs: HTMLElement,
+  scanArea: HTMLElement,
   canvas: HTMLCanvasElement
 ): boolean {
   if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return false;
 
   const videoRect = video.getBoundingClientRect();
-  const crosshairsRect = crosshairs.getBoundingClientRect();
+  const scanAreaRect = scanArea.getBoundingClientRect();
 
   // The preview uses `object-fit: cover`: the video is scaled to fill it, and whatever sticks out is
   // cropped equally on both sides
@@ -92,8 +92,8 @@ export function copyCrosshairsArea(
   const croppedLeft = (video.videoWidth * previewScale - videoRect.width) / 2;
   const croppedTop = (video.videoHeight * previewScale - videoRect.height) / 2;
 
-  const marginX = crosshairsRect.width * CROSSHAIRS_MARGIN;
-  const marginY = crosshairsRect.height * CROSSHAIRS_MARGIN;
+  const marginX = scanAreaRect.width * SCAN_AREA_MARGIN;
+  const marginY = scanAreaRect.height * SCAN_AREA_MARGIN;
 
   function toCameraX(pageX: number): number {
     const cameraX = Math.round((pageX - videoRect.left + croppedLeft) / previewScale);
@@ -105,10 +105,10 @@ export function copyCrosshairsArea(
     return Math.min(Math.max(cameraY, 0), video.videoHeight);
   }
 
-  const left = toCameraX(crosshairsRect.left - marginX);
-  const top = toCameraY(crosshairsRect.top - marginY);
-  const width = toCameraX(crosshairsRect.right + marginX) - left;
-  const height = toCameraY(crosshairsRect.bottom + marginY) - top;
+  const left = toCameraX(scanAreaRect.left - marginX);
+  const top = toCameraY(scanAreaRect.top - marginY);
+  const width = toCameraX(scanAreaRect.right + marginX) - left;
+  const height = toCameraY(scanAreaRect.bottom + marginY) - top;
 
   // Not laid out yet. Also covers the NaN from a video without a size.
   if (!(width > 0 && height > 0)) return false;

@@ -192,7 +192,7 @@ describe("BarcodeScanner's sign that a barcode was read", () => {
   const playSound = vi.fn(() => Promise.resolve());
 
   function isFlashing(): boolean {
-    return document.querySelector(".barcode-camera-view__crosshairs--read") !== null;
+    return document.querySelector(".barcode-camera-view__scan-area--read") !== null;
   }
 
   beforeEach(() => {

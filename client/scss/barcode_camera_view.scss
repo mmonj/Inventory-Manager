@@ -1,5 +1,5 @@
 .barcode-camera-view {
-  --crosshairs-color: #fff;
+  --scan-area-color: #fff;
   --bracket-length: 1.75rem;
   --bracket-thickness: 4px;
 
@@ -8,7 +8,7 @@
   overflow: hidden;
   background-color: #000;
 
-  // copyCrosshairsArea() in client/util/barcodeCamera.ts relies on `object-fit: cover`
+  // copyScanArea() in client/util/barcodeCamera.ts relies on `object-fit: cover`
   &__video {
     display: block;
     width: 100%;
@@ -17,7 +17,7 @@
   }
 
   // Only what's inside is read, so resizing it also changes the area that scans
-  &__crosshairs {
+  &__scan-area {
     position: absolute;
     inset: 0;
     height: 50%;
@@ -28,21 +28,21 @@
 
     // Two strips for each corner bracket
     background:
-      linear-gradient(var(--crosshairs-color) 0 0) top left / var(--bracket-length)
+      linear-gradient(var(--scan-area-color) 0 0) top left / var(--bracket-length)
         var(--bracket-thickness),
-      linear-gradient(var(--crosshairs-color) 0 0) top left / var(--bracket-thickness)
+      linear-gradient(var(--scan-area-color) 0 0) top left / var(--bracket-thickness)
         var(--bracket-length),
-      linear-gradient(var(--crosshairs-color) 0 0) top right / var(--bracket-length)
+      linear-gradient(var(--scan-area-color) 0 0) top right / var(--bracket-length)
         var(--bracket-thickness),
-      linear-gradient(var(--crosshairs-color) 0 0) top right / var(--bracket-thickness)
+      linear-gradient(var(--scan-area-color) 0 0) top right / var(--bracket-thickness)
         var(--bracket-length),
-      linear-gradient(var(--crosshairs-color) 0 0) bottom left / var(--bracket-length)
+      linear-gradient(var(--scan-area-color) 0 0) bottom left / var(--bracket-length)
         var(--bracket-thickness),
-      linear-gradient(var(--crosshairs-color) 0 0) bottom left / var(--bracket-thickness)
+      linear-gradient(var(--scan-area-color) 0 0) bottom left / var(--bracket-thickness)
         var(--bracket-length),
-      linear-gradient(var(--crosshairs-color) 0 0) bottom right / var(--bracket-length)
+      linear-gradient(var(--scan-area-color) 0 0) bottom right / var(--bracket-length)
         var(--bracket-thickness),
-      linear-gradient(var(--crosshairs-color) 0 0) bottom right / var(--bracket-thickness)
+      linear-gradient(var(--scan-area-color) 0 0) bottom right / var(--bracket-thickness)
         var(--bracket-length);
     background-repeat: no-repeat;
 
@@ -54,7 +54,7 @@
       right: 5%;
       height: 2px;
       transform: translateY(-50%);
-      background-color: var(--crosshairs-color);
+      background-color: var(--scan-area-color);
       opacity: 0.7;
     }
 
@@ -75,7 +75,7 @@
     }
 
     &--read {
-      --crosshairs-color: #2be36b;
+      --scan-area-color: #2be36b;
     }
   }
 

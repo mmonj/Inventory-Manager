@@ -188,20 +188,20 @@ describe("The default zoom setting", () => {
   });
 });
 
-describe("The crosshairs width setting", () => {
-  it("resizes the crosshairs, and is kept after a page reload", () => {
-    function getCrosshairsClasses(): string {
-      return document.querySelector(".barcode-camera-view__crosshairs")!.className;
+describe("The scan area width setting", () => {
+  it("resizes the scan area, and is kept after a page reload", () => {
+    function getScanAreaClasses(): string {
+      return document.querySelector(".barcode-camera-view__scan-area")!.className;
     }
     renderScanner();
     openSettings();
-    expect(getChosen("Crosshairs width")).toBe("Medium");
+    expect(getChosen("Scan area width")).toBe("Medium");
 
-    choose("Crosshairs width", "Large");
-    expect(getCrosshairsClasses()).toContain("barcode-camera-view__crosshairs--large");
+    choose("Scan area width", "Large");
+    expect(getScanAreaClasses()).toContain("barcode-camera-view__scan-area--large");
 
     reloadScanner();
-    expect(getCrosshairsClasses()).toContain("barcode-camera-view__crosshairs--large");
+    expect(getScanAreaClasses()).toContain("barcode-camera-view__scan-area--large");
   });
 });
 
@@ -329,19 +329,19 @@ describe("The pause after each scan setting", () => {
       saveScannerSettings({ isPauseAfterScanOn: true });
     });
 
-    it("swaps the zoom slider for Scan next and keeps the crosshairs green", async () => {
+    it("swaps the zoom slider for Scan next and keeps the scan area green", async () => {
       installFakeCamera({ zoomRange });
       renderScanner();
       await seeUpc(FIRST_UPC);
       await passTime(2000);
 
       expect(screen.queryByRole("slider", { name: "Zoom" })).toBeNull();
-      expect(document.querySelector(".barcode-camera-view__crosshairs--read")).not.toBeNull();
+      expect(document.querySelector(".barcode-camera-view__scan-area--read")).not.toBeNull();
 
       fireEvent.click(getScanNextButton()!);
       await readRawValues();
       expect(screen.getByRole("slider", { name: "Zoom" })).toBeTruthy();
-      expect(document.querySelector(".barcode-camera-view__crosshairs--read")).toBeNull();
+      expect(document.querySelector(".barcode-camera-view__scan-area--read")).toBeNull();
     });
 
     it("also continues on a tap on the picture", async () => {
@@ -500,7 +500,7 @@ describe("Resetting the scanner settings", () => {
     await readRawValues();
     openSettings();
     choose("Scan speed", "30 per second");
-    choose("Crosshairs width", "Small");
+    choose("Scan area width", "Small");
     fireEvent.change(screen.getByLabelText("Default zoom"), { target: { value: "3" } });
     return fakeCamera;
   }
@@ -518,7 +518,7 @@ describe("Resetting the scanner settings", () => {
     reloadScanner();
     openSettings();
     expect(getChosen("Scan speed")).toBe("10 per second");
-    expect(getChosen("Crosshairs width")).toBe("Medium");
+    expect(getChosen("Scan area width")).toBe("Medium");
   });
 
   it("changes nothing when it isn't confirmed", async () => {
@@ -536,13 +536,13 @@ describe("The saved scanner settings", () => {
   it("fall back to the default one by one when invalid", () => {
     localStorage.setItem(
       "scanner-settings",
-      JSON.stringify({ readsPerSecond: 0, crosshairsWidth: "large", isSoundOn: "yes" })
+      JSON.stringify({ readsPerSecond: 0, scanAreaWidth: "large", isSoundOn: "yes" })
     );
     renderScanner();
     openSettings();
 
     expect(getChosen("Scan speed")).toBe("10 per second");
-    expect(getChosen("Crosshairs width")).toBe("Large");
+    expect(getChosen("Scan area width")).toBe("Large");
     expect(screen.getByLabelText<HTMLInputElement>("Scan sound").checked).toBe(true);
   });
 
@@ -559,13 +559,13 @@ describe("The saved scanner settings", () => {
 
   it("keep what another tab changed when a different setting is changed here", () => {
     renderScanner();
-    localStorage.setItem("scanner-settings", JSON.stringify({ crosshairsWidth: "large" }));
+    localStorage.setItem("scanner-settings", JSON.stringify({ scanAreaWidth: "large" }));
     openSettings();
     choose("Scan speed", "5 per second");
 
     reloadScanner();
     openSettings();
-    expect(getChosen("Crosshairs width")).toBe("Large");
+    expect(getChosen("Scan area width")).toBe("Large");
     expect(getChosen("Scan speed")).toBe("5 per second");
   });
 

@@ -6,13 +6,13 @@ import Modal from "react-bootstrap/Modal";
 
 import { IZoomRange, limitZoom } from "@client/util/barcodeCamera";
 import {
-  CROSSHAIRS_WIDTHS,
   IScannerSettings,
   READS_PER_SECOND_OPTIONS,
-  TCrosshairsWidth,
+  SCAN_AREA_WIDTHS,
+  TScanAreaWidth,
 } from "@client/util/scannerSettings";
 
-const CROSSHAIRS_WIDTH_LABELS: Record<TCrosshairsWidth, string> = {
+const SCAN_AREA_WIDTH_LABELS: Record<TScanAreaWidth, string> = {
   small: "Small",
   medium: "Medium",
   large: "Large",
@@ -81,17 +81,15 @@ export function ScannerSettingsModal({
           </Form.Group>
         )}
 
-        <Form.Group controlId="crosshairs-width">
-          <Form.Label className="fw-semibold">Crosshairs width</Form.Label>
+        <Form.Group controlId="scan-area-width">
+          <Form.Label className="fw-semibold">Scan area width</Form.Label>
           <Form.Select
-            value={settings.crosshairsWidth}
-            onChange={(event) =>
-              onChange({ crosshairsWidth: event.target.value as TCrosshairsWidth })
-            }
+            value={settings.scanAreaWidth}
+            onChange={(event) => onChange({ scanAreaWidth: event.target.value as TScanAreaWidth })}
           >
-            {CROSSHAIRS_WIDTHS.map((crosshairsWidth) => (
-              <option key={crosshairsWidth} value={crosshairsWidth}>
-                {CROSSHAIRS_WIDTH_LABELS[crosshairsWidth]}
+            {SCAN_AREA_WIDTHS.map((scanAreaWidth) => (
+              <option key={scanAreaWidth} value={scanAreaWidth}>
+                {SCAN_AREA_WIDTH_LABELS[scanAreaWidth]}
               </option>
             ))}
           </Form.Select>

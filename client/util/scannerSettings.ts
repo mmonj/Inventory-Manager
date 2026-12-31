@@ -1,9 +1,9 @@
 const SCANNER_SETTINGS_STORAGE_KEY = "scanner-settings";
 
 export const READS_PER_SECOND_OPTIONS = [5, 10, 15, 20, 30];
-export const CROSSHAIRS_WIDTHS = ["small", "medium", "large"] as const;
+export const SCAN_AREA_WIDTHS = ["small", "medium", "large"] as const;
 
-export type TCrosshairsWidth = (typeof CROSSHAIRS_WIDTHS)[number];
+export type TScanAreaWidth = (typeof SCAN_AREA_WIDTHS)[number];
 
 /** A field rep's choices for the scanner. Kept in the browser, so they belong to the phone. */
 export interface IScannerSettings {
@@ -11,7 +11,7 @@ export interface IScannerSettings {
   readsPerSecond: number;
   /** The zoom after a page load. May be outside the range of the phone's camera. */
   defaultZoom: number;
-  crosshairsWidth: TCrosshairsWidth;
+  scanAreaWidth: TScanAreaWidth;
   isSoundOn: boolean;
   /** Whether a UPC has to be read twice before it counts as a scan. */
   isDoubleCheckOn: boolean;
@@ -23,7 +23,7 @@ export const DEFAULT_SCANNER_SETTINGS: IScannerSettings = {
   readsPerSecond: 10,
   // Lets the phone be held far enough away for the camera to focus
   defaultZoom: 1.5,
-  crosshairsWidth: "medium",
+  scanAreaWidth: "medium",
   isSoundOn: true,
   isDoubleCheckOn: true,
   isPauseAfterScanOn: false,
@@ -36,7 +36,7 @@ function isBoolean(value: unknown): boolean {
 const settingValidators: Record<keyof IScannerSettings, (value: unknown) => boolean> = {
   readsPerSecond: (value) => READS_PER_SECOND_OPTIONS.includes(value as number),
   defaultZoom: (value) => typeof value === "number" && value > 0,
-  crosshairsWidth: (value) => CROSSHAIRS_WIDTHS.includes(value as TCrosshairsWidth),
+  scanAreaWidth: (value) => SCAN_AREA_WIDTHS.includes(value as TScanAreaWidth),
   isSoundOn: isBoolean,
   isDoubleCheckOn: isBoolean,
   isPauseAfterScanOn: isBoolean,
