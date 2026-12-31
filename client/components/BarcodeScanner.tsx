@@ -8,7 +8,7 @@ import { Context, reverse } from "@reactivated";
 import { faCamera, faKeyboard } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 
-import { BarcodeCameraView } from "@client/components/BarcodeCameraView";
+import { BarcodeCameraView, ISighting } from "@client/components/BarcodeCameraView";
 import { StartScanningButton } from "@client/components/StartScanningButton";
 import { useLeavePrompt } from "@client/hooks/useLeavePrompt";
 import { useScanSound } from "@client/hooks/useScanSound";
@@ -100,6 +100,7 @@ export function BarcodeScanner({
   // Nothing in the server's render depends on the settings, so loading them can't cause a mismatch
   const [settings, setSettings] = useState(loadScannerSettings);
   const [scannerZoom, setScannerZoom] = useState(settings.defaultZoom);
+  const lastSightingRef = useRef<ISighting>({ upc: "", timeSeenMs: 0 });
   const [isStartPressed, setIsStartPressed] = useState(false);
   const isPageTapped = useSyncExternalStore(subscribeToNothing, hasPageBeenTapped, () => false);
 
@@ -161,6 +162,7 @@ export function BarcodeScanner({
             isPaused={isPaused}
             preferredZoom={scannerZoom}
             onZoomChange={setScannerZoom}
+            lastSightingRef={lastSightingRef}
             settings={settings}
             onSettingsChange={changeSettings}
           />

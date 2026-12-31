@@ -438,6 +438,33 @@ describe("The pause after each scan setting", () => {
       expect(getScannedUpcs()).toEqual([FIRST_UPC, SECOND_UPC]);
     });
 
+    it("ignores the same UPC for 5 seconds after the settings close, however long they were open", async () => {
+      const { getScannedUpcs } = renderScanner();
+      await seeUpc(FIRST_UPC);
+      openSettings();
+      fireEvent.click(screen.getByLabelText("Pause after each scan"));
+      await passTime(6000);
+      await closeSettings();
+
+      await seeUpc(FIRST_UPC);
+      expect(getScannedUpcs()).toEqual([FIRST_UPC]);
+    });
+
+    it("ignores the same UPC for 5 seconds after a visit to the Keyboard tab", async () => {
+      const { getScannedUpcs } = renderScanner();
+      await seeUpc(FIRST_UPC);
+      fireEvent.click(screen.getByRole("button", { name: "Keyboard" }));
+      await passTime(6000);
+      fireEvent.click(screen.getByRole("button", { name: "Scanner" }));
+
+      await seeUpc(FIRST_UPC);
+      expect(getScannedUpcs()).toEqual([FIRST_UPC]);
+
+      await passTime(5100);
+      await seeUpc(FIRST_UPC);
+      expect(getScannedUpcs()).toEqual([FIRST_UPC, FIRST_UPC]);
+    });
+
     it("continues after a reset to defaults", async () => {
       vi.stubGlobal("confirm", () => true);
       renderScanner();

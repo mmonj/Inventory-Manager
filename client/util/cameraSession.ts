@@ -9,8 +9,8 @@ const NEW_FRAME_WAIT_MS = 500;
 interface ICameraSessionOptions {
   video: HTMLVideoElement;
   /**
-   * The video shows what the camera sees now, not an old frame. Called on every start, and when the
-   * page is visible again: the browser may have reset the zoom.
+   * The video shows what the camera sees now, not an old frame. Called on every start, after
+   * `unfreeze`, and when the page is visible again: the browser may have reset the zoom.
    */
   onPlaying: (track: MediaStreamTrack) => void;
   /** The video may show an old frame from here until the next `onPlaying`. */
@@ -92,7 +92,8 @@ export function startCameraSession({
 
   function handleFailure(error: unknown): void {
     turnCameraOff();
-    // Failing is expected while the page is hidden. The end of the hold starts the camera again.
+    // Failing is expected while the page is hidden, and doesn't matter yet while frozen. The end of
+    // the hold starts the camera again.
     if (isOnHold()) return;
 
     endSession();

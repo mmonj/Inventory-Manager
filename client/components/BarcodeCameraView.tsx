@@ -47,6 +47,11 @@ interface IZoomableCamera {
   zoomRange: IZoomRange;
 }
 
+export interface ISighting {
+  upc: string;
+  timeSeenMs: number;
+}
+
 interface Props {
   scanSuccessCallback: TScanSuccessCallback;
   scanErrorCallback: TScanErrorCallback;
@@ -55,6 +60,8 @@ interface Props {
   // Kept by the parent, so it outlives this view
   preferredZoom: number;
   onZoomChange: (zoom: number) => void;
+  /** The last scan, or when its barcode was last in view. Also kept by the parent. */
+  lastSightingRef: React.RefObject<ISighting>;
   settings: IScannerSettings;
   onSettingsChange: (changedSettings: Partial<IScannerSettings>) => void;
 }
@@ -66,6 +73,7 @@ export function BarcodeCameraView({
   isPaused,
   preferredZoom,
   onZoomChange,
+  lastSightingRef,
   settings,
   onSettingsChange,
 }: Props) {
@@ -85,7 +93,6 @@ export function BarcodeCameraView({
   const readTimeRef = useRef<HTMLDivElement>(null);
   const cameraSessionRef = useRef<ICameraSession | null>(null);
   const flashTimeoutIdRef = useRef<number | undefined>(undefined);
-  const lastSightingRef = useRef({ upc: "", timeSeenMs: 0 });
   // Unlike a sighting, it may still be waiting for the double-check
   const lastReadRef = useRef({ upc: "", timeSeenMs: 0 });
 
@@ -105,10 +112,7 @@ export function BarcodeCameraView({
   const restartIdleTimeout = useIdleTimeout({
     isEnabled: problem === null && !isIdle,
     timeoutMs: IDLE_TIMEOUT_MS,
-    onIdle: () => {
-      setIsIdle(true);
-      setIsFrozen(false);
-    },
+    onIdle: () => setIsIdle(true),
   });
 
   function flashCrosshairs(): void {
@@ -152,6 +156,11 @@ export function BarcodeCameraView({
     lastSightingRef.current.timeSeenMs = Date.now();
   }
 
+  // Back from the Keyboard tab
+  useEffect(() => {
+    lastSightingRef.current.timeSeenMs = Date.now();
+  }, [lastSightingRef]);
+
   function continueScanning(): void {
     if (!isFrozen) return;
 
@@ -162,6 +171,7 @@ export function BarcodeCameraView({
 
   function resumeFromIdle(): void {
     ignoreLastUpcForNow();
+    setIsFrozen(false);
     setIsIdle(false);
   }
 
@@ -304,12 +314,15 @@ export function BarcodeCameraView({
 
     // Shows that it works, for example that the phone isn't muted
     if (changedSettings.isSoundOn === true) playScanSound();
-    if (changedSettings.isPauseAfterScanOn === false) continueScanning();
   }
 
   function resetSettings(): void {
     onSettingsChange(DEFAULT_SCANNER_SETTINGS);
-    continueScanning();
+  }
+
+  function closeSettings(): void {
+    setIsSettingsOpen(false);
+    if (!settings.isPauseAfterScanOn) continueScanning();
   }
 
   function startOver(): void {
@@ -429,7 +442,7 @@ export function BarcodeCameraView({
         zoomRange={zoomableCamera?.zoomRange ?? null}
         onChange={handleSettingsChange}
         onReset={resetSettings}
-        onHide={() => setIsSettingsOpen(false)}
+        onHide={closeSettings}
       />
     </div>
   );
