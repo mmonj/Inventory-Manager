@@ -59,6 +59,10 @@
       background-color: var(--crosshairs-color);
       opacity: 0.7;
     }
+
+    &--read {
+      --crosshairs-color: #2be36b;
+    }
   }
 
   // Keeps the slider's width steady as the digits change

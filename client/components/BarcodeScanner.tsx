@@ -21,6 +21,8 @@ const INITIAL_ZOOM = 1.5;
 interface IScannerProps {
   scanSuccessCallback: TScanSuccessCallback;
   scanErrorCallback: TScanErrorCallback;
+  /** Stops reading barcodes but leaves the camera on, so scanning can continue right away. */
+  isPaused?: boolean;
 }
 
 function ProductLoggerKeyboard({
@@ -84,7 +86,11 @@ function hasPageBeenTapped(): boolean {
   return userActivation?.hasBeenActive ?? false;
 }
 
-export function BarcodeScanner(props: IScannerProps) {
+export function BarcodeScanner({
+  scanSuccessCallback,
+  scanErrorCallback,
+  isPaused = false,
+}: IScannerProps) {
   const djangoContext = useContext(Context);
   const [activeNavLink, setActiveNavLink] = useState<TNavLinkType>("scanner");
   const [scannerZoom, setScannerZoom] = useState(INITIAL_ZOOM);
@@ -146,10 +152,16 @@ export function BarcodeScanner(props: IScannerProps) {
           </div>
         )}
         {activeNavLink === "scanner" && isCameraAllowed && (
-          <BarcodeCameraView {...props} preferredZoom={scannerZoom} onZoomChange={setScannerZoom} />
+          <BarcodeCameraView
+            scanSuccessCallback={scanSuccessCallback}
+            scanErrorCallback={scanErrorCallback}
+            isPaused={isPaused}
+            preferredZoom={scannerZoom}
+            onZoomChange={setScannerZoom}
+          />
         )}
         {activeNavLink === "keyboard" && (
-          <ProductLoggerKeyboard scanSuccessCallback={props.scanSuccessCallback} />
+          <ProductLoggerKeyboard scanSuccessCallback={scanSuccessCallback} />
         )}
       </div>
     </div>

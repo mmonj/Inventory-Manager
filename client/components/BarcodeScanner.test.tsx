@@ -25,15 +25,16 @@ type TContextValue = React.ContextType<typeof Context>;
 
 vi.mock("barcode-detector/ponyfill", () => import("@client/util/testing/fakeBarcodeCamera"));
 
-function renderScanner(scanSuccessCallback = vi.fn(), scanErrorCallback = vi.fn()) {
-  return render(
+function getScannerElement(props: Partial<React.ComponentProps<typeof BarcodeScanner>> = {}) {
+  return (
     <Context.Provider value={{ STATIC_URL: "/static/" } as unknown as TContextValue}>
-      <BarcodeScanner
-        scanSuccessCallback={scanSuccessCallback}
-        scanErrorCallback={scanErrorCallback}
-      />
+      <BarcodeScanner scanSuccessCallback={vi.fn()} scanErrorCallback={vi.fn()} {...props} />
     </Context.Provider>
   );
+}
+
+function renderScanner(scanSuccessCallback = vi.fn(), scanErrorCallback = vi.fn()) {
+  return render(getScannerElement({ scanSuccessCallback, scanErrorCallback }));
 }
 
 function isLeavePromptRequested(): boolean {
@@ -167,6 +168,69 @@ describe("BarcodeScanner's contiguous re-scans", () => {
   });
 });
 
+describe("BarcodeScanner's sign that a barcode was read", () => {
+  const playSound = vi.fn(() => Promise.resolve());
+
+  function isFlashing(): boolean {
+    return document.querySelector(".barcode-camera-view__crosshairs--read") !== null;
+  }
+
+  function passTime(durationMs: number): Promise<void> {
+    return act(async () => {
+      await vi.advanceTimersByTimeAsync(durationMs);
+    });
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      "Audio",
+      class {
+        play = playSound;
+      }
+    );
+  });
+
+  it("is a beep and a flash of about half a second, without waiting for the server", async () => {
+    renderScanner(vi.fn(() => new Promise<void>(() => {})));
+    await readRawValues();
+    expect(isFlashing()).toBe(false);
+
+    await seeUpc("012345678905");
+    expect(isFlashing()).toBe(true);
+    expect(playSound).toHaveBeenCalledOnce();
+
+    await passTime(400);
+    expect(isFlashing()).toBe(true);
+    await passTime(200);
+    expect(isFlashing()).toBe(false);
+  });
+
+  it("isn't given for a barcode that stays in view", async () => {
+    renderScanner();
+    await seeUpc("012345678905");
+    await passTime(1000);
+
+    await seeUpc("012345678905");
+
+    expect(isFlashing()).toBe(false);
+    expect(playSound).toHaveBeenCalledOnce();
+  });
+
+  it("isn't given while paused", async () => {
+    const { rerender } = renderScanner();
+    await readRawValues();
+    await passTime(100);
+    rerender(getScannerElement({ isPaused: true }));
+
+    // This read was already under way
+    await seeUpc("012345678905");
+
+    expect(isFlashing()).toBe(false);
+    expect(playSound).not.toHaveBeenCalled();
+  });
+});
+
 describe("BarcodeScanner's scan sound", () => {
   it.each([
     ["never finishes loading", () => new Promise<void>(() => {})],
@@ -239,6 +303,71 @@ describe("BarcodeScanner's reads", () => {
     expect(getPendingReadCount()).toBe(0);
     await vi.advanceTimersByTimeAsync(10);
     expect(getPendingReadCount()).toBe(1);
+  });
+});
+
+describe("BarcodeScanner's pausing", () => {
+  const FIRST_UPC = "012345678905";
+  const SECOND_UPC = "036000291452";
+
+  function setUpPausing() {
+    const { stopTrack, getUserMedia } = installFakeCamera();
+    const scanSuccessCallback = vi.fn();
+    const scanErrorCallback = vi.fn();
+    const callbacks = { scanSuccessCallback, scanErrorCallback };
+    const { rerender } = render(getScannerElement(callbacks));
+
+    return {
+      ...callbacks,
+      stopTrack,
+      getUserMedia,
+      setIsPaused: (isPaused: boolean) => rerender(getScannerElement({ ...callbacks, isPaused })),
+    };
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  it("stops the reads but leaves the camera on, then continues right away", async () => {
+    const { scanSuccessCallback, stopTrack, getUserMedia, setIsPaused } = setUpPausing();
+    await seeUpc(FIRST_UPC);
+
+    setIsPaused(true);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(getPendingReadCount()).toBe(0);
+    expect(stopTrack).not.toHaveBeenCalled();
+
+    setIsPaused(false);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(getPendingReadCount()).toBe(1);
+    await seeUpc(SECOND_UPC);
+
+    expect(scanSuccessCallback.mock.calls).toEqual([[FIRST_UPC], [SECOND_UPC]]);
+    expect(getUserMedia).toHaveBeenCalledOnce();
+  });
+
+  it("drops a UPC whose read was under way, so it still scans afterwards", async () => {
+    const { scanSuccessCallback, setIsPaused } = setUpPausing();
+    await vi.advanceTimersByTimeAsync(100);
+
+    setIsPaused(true);
+    await seeUpc(FIRST_UPC);
+    expect(scanSuccessCallback).not.toHaveBeenCalled();
+
+    setIsPaused(false);
+    await seeUpc(FIRST_UPC);
+    expect(scanSuccessCallback).toHaveBeenCalledExactlyOnceWith(FIRST_UPC);
+  });
+
+  it("drops the error of a read that was under way", async () => {
+    const { scanErrorCallback, setIsPaused } = setUpPausing();
+    await vi.advanceTimersByTimeAsync(100);
+
+    setIsPaused(true);
+    await failRead("Out of memory");
+
+    expect(scanErrorCallback).not.toHaveBeenCalled();
   });
 });
 

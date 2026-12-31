@@ -68,8 +68,8 @@ export function StoreScanner({ store, openingSnapshot }: Props) {
 
   const isAssignmentFormOpen = assignmentForm !== null;
 
-  // The camera keeps scanning behind Add Location, and any Carryover opened from it, so scans are
-  // paused for as long as it's mounted. The cleanup resumes them however it closes.
+  // The scanner is paused while Add Location, or a Carryover opened from it, is open. This also drops
+  // any scan that still gets through. The cleanup resumes scans however it closes.
   useEffect(() => {
     if (!isAssignmentFormOpen) return;
 
@@ -111,7 +111,10 @@ export function StoreScanner({ store, openingSnapshot }: Props) {
               refreshErrorMessages={refreshErrorMessages}
               onRefresh={() => void productLookup.refreshSnapshot()}
             />
-            <BarcodeScanner {...{ scanSuccessCallback, scanErrorCallback }} />
+            <BarcodeScanner
+              {...{ scanSuccessCallback, scanErrorCallback }}
+              isPaused={isAssignmentFormOpen}
+            />
           </Card.Body>
         </Card>
 

@@ -20,6 +20,7 @@ import "@client/scss/barcode_camera_view.scss";
 
 const MAX_READS_PER_SECOND = 15;
 const SAME_UPC_RESCAN_DELAY_MS = 5000;
+const FLASH_DURATION_MS = 500;
 
 const CAMERA_ERROR_MESSAGE =
   "The camera couldn't be started. Check that this site is allowed to use it, then reload the page. You can still type UPCs on the Keyboard tab.";
@@ -34,6 +35,7 @@ interface IZoomableCamera {
 interface Props {
   scanSuccessCallback: TScanSuccessCallback;
   scanErrorCallback: TScanErrorCallback;
+  isPaused: boolean;
   // Kept by the parent, so it outlives this view
   preferredZoom: number;
   onZoomChange: (zoom: number) => void;
@@ -42,24 +44,35 @@ interface Props {
 export function BarcodeCameraView({
   scanSuccessCallback,
   scanErrorCallback,
+  isPaused,
   preferredZoom,
   onZoomChange,
 }: Props) {
   const djangoContext = useContext(Context);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [zoomableCamera, setZoomableCamera] = useState<IZoomableCamera | null>(null);
+  const [isFlashing, setIsFlashing] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const crosshairsRef = useRef<HTMLDivElement>(null);
   const readTimeRef = useRef<HTMLDivElement>(null);
   const scanSoundRef = useRef<HTMLAudioElement | null>(null);
+  const flashTimeoutIdRef = useRef<number | undefined>(undefined);
   const lastSightingRef = useRef({ upc: "", timeSeenMs: 0 });
 
-  // Lets the camera, which is only started once, call the callbacks of the latest render
-  const callbacksRef = useRef({ scanSuccessCallback, scanErrorCallback });
+  // Lets the camera, which is only started once, use the props of the latest render
+  const latestPropsRef = useRef({ scanSuccessCallback, scanErrorCallback, isPaused });
   useEffect(() => {
-    callbacksRef.current = { scanSuccessCallback, scanErrorCallback };
+    latestPropsRef.current = { scanSuccessCallback, scanErrorCallback, isPaused };
   });
+
+  function flashCrosshairs(): void {
+    window.clearTimeout(flashTimeoutIdRef.current);
+    setIsFlashing(true);
+    flashTimeoutIdRef.current = window.setTimeout(() => setIsFlashing(false), FLASH_DURATION_MS);
+  }
+
+  useEffect(() => () => window.clearTimeout(flashTimeoutIdRef.current), []);
 
   function handleSighting(upc: string): void {
     const previousSighting = lastSightingRef.current;
@@ -74,11 +87,12 @@ export function BarcodeCameraView({
       return;
     }
 
+    flashCrosshairs();
     // The sound may need a download, so without signal it can stall or fail. The scan can't wait on it.
     scanSoundRef.current?.play().catch((error: unknown) => {
       console.error("Failed to play the scan sound. ", error);
     });
-    void callbacksRef.current.scanSuccessCallback(upc);
+    void latestPropsRef.current.scanSuccessCallback(upc);
   }
 
   function showReadTime(readTimeMs: number, video: HTMLVideoElement): void {
@@ -89,7 +103,7 @@ export function BarcodeCameraView({
 
   useEffect(() => {
     scanSoundRef.current = new Audio(
-      djangoContext.STATIC_URL + "public/stock_tracker/scan_sound.ogg"
+      djangoContext.STATIC_URL + "public/stock_tracker/scan_sound.mp3"
     );
   }, [djangoContext.STATIC_URL]);
 
@@ -144,13 +158,13 @@ export function BarcodeCameraView({
       let upc: string | null = null;
 
       try {
-        if (copyCrosshairsArea(video, crosshairs, canvas)) {
+        if (!latestPropsRef.current.isPaused && copyCrosshairsArea(video, crosshairs, canvas)) {
           upc = await readUpc(barcodeReader, canvas);
           if (import.meta.env.DEV) showReadTime(performance.now() - startTimeMs, video);
         }
       } catch (error) {
-        if (!isStopped()) {
-          callbacksRef.current.scanErrorCallback(
+        if (!isStopped() && !latestPropsRef.current.isPaused) {
+          latestPropsRef.current.scanErrorCallback(
             error instanceof Error ? error.message : String(error)
           );
         }
@@ -164,7 +178,8 @@ export function BarcodeCameraView({
         Math.max(0, 1000 / MAX_READS_PER_SECOND - elapsedMs)
       );
 
-      if (upc !== null) handleSighting(upc);
+      // Scanning may have been paused during the read
+      if (upc !== null && !latestPropsRef.current.isPaused) handleSighting(upc);
     }
 
     async function startScanning(): Promise<void> {
@@ -222,7 +237,13 @@ export function BarcodeCameraView({
           muted
           playsInline
         />
-        <div ref={crosshairsRef} className="barcode-camera-view__crosshairs" />
+        <div
+          ref={crosshairsRef}
+          className={
+            "barcode-camera-view__crosshairs" +
+            (isFlashing ? " barcode-camera-view__crosshairs--read" : "")
+          }
+        />
       </div>
 
       {zoomableCamera !== null && shownZoom !== null && (

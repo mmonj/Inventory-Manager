@@ -1,3 +1,4 @@
+import { act } from "@testing-library/react";
 import { vi } from "vitest";
 
 // Stands in for the two things a scanner test can't have: a camera, and the `barcode-detector`
@@ -61,9 +62,11 @@ async function finishNextRead(finish: (pendingRead: IPendingRead) => void): Prom
     else await new Promise((resolve) => setTimeout(resolve, 1));
   }
 
-  finish(pendingReads.shift()!);
   // Lets the scanner handle the outcome
-  for (let i = 0; i < 10; i++) await Promise.resolve();
+  await act(async () => {
+    finish(pendingReads.shift()!);
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+  });
 }
 
 /** Finishes the current read with these values, exactly as the package reports them. */
