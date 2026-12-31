@@ -3,12 +3,34 @@ import { closeCamera, openRearCamera } from "@client/util/barcodeCamera";
 // iPhones mute the camera while the page is hidden. They usually unmute it on return, but not always.
 const MUTED_CAMERA_WAIT_MS = 2000;
 
+// Long enough for a camera that's working, short enough that scanning isn't held up otherwise
+const NEW_FRAME_WAIT_MS = 500;
+
 interface ICameraSessionOptions {
   video: HTMLVideoElement;
-  /** Called on every start, and when the page is visible again: the browser may have reset the zoom. */
+  /**
+   * The video shows what the camera sees now, not an old frame. Called on every start, and when the
+   * page is visible again: the browser may have reset the zoom.
+   */
   onPlaying: (track: MediaStreamTrack) => void;
+  /** The video may show an old frame from here until the next `onPlaying`. */
+  onPageHidden: () => void;
   /** The session is over by then. `wasPlaying` tells a failed restart from a failed first start. */
   onFailure: (error: unknown, wasPlaying: boolean) => void;
+}
+
+/** Also resolves when no new frame arrives in time, or when the browser can't report one. */
+function waitForNewFrame(video: HTMLVideoElement): Promise<void> {
+  // Missing in older browsers
+  if (!("requestVideoFrameCallback" in video)) return Promise.resolve();
+
+  return new Promise((resolve) => {
+    const timeoutId = window.setTimeout(resolve, NEW_FRAME_WAIT_MS);
+    video.requestVideoFrameCallback(() => {
+      window.clearTimeout(timeoutId);
+      resolve();
+    });
+  });
 }
 
 /**
@@ -20,6 +42,7 @@ interface ICameraSessionOptions {
 export function startCameraSession({
   video,
   onPlaying,
+  onPageHidden,
   onFailure,
 }: ICameraSessionOptions): () => void {
   let hasEnded = false;
@@ -115,6 +138,11 @@ export function startCameraSession({
     if (isOutdated()) return;
 
     hasPlayed = true;
+
+    await waitForNewFrame(video);
+    // Unmuting the camera or returning to the page plays the video again
+    if (isOutdated() || track.muted || isPageHidden()) return;
+
     onPlaying(track);
   }
 
@@ -142,7 +170,8 @@ export function startCameraSession({
 
   function handleVisibilityChange(): void {
     window.clearTimeout(mutedTimeoutId);
-    if (!isPageHidden()) resumeCamera();
+    if (isPageHidden()) onPageHidden();
+    else resumeCamera();
   }
 
   document.addEventListener("visibilitychange", handleVisibilityChange);

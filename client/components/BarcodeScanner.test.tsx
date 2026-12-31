@@ -24,6 +24,9 @@ import {
 
 type TContextValue = React.ContextType<typeof Context>;
 
+const FIRST_UPC = "012345678905";
+const SECOND_UPC = "036000291452";
+
 vi.mock("barcode-detector/ponyfill", () => import("@client/util/testing/fakeBarcodeCamera"));
 
 function getScannerElement(props: Partial<React.ComponentProps<typeof BarcodeScanner>> = {}) {
@@ -36,6 +39,13 @@ function getScannerElement(props: Partial<React.ComponentProps<typeof BarcodeSca
 
 function renderScanner(scanSuccessCallback = vi.fn(), scanErrorCallback = vi.fn()) {
   return render(getScannerElement({ scanSuccessCallback, scanErrorCallback }));
+}
+
+/** Needs fake timers. */
+function passTime(durationMs: number): Promise<void> {
+  return act(async () => {
+    await vi.advanceTimersByTimeAsync(durationMs);
+  });
 }
 
 function isLeavePromptRequested(): boolean {
@@ -58,6 +68,7 @@ beforeEach(() => {
     "Audio",
     class {
       play = () => Promise.resolve();
+      load = () => {};
     }
   );
 });
@@ -114,9 +125,6 @@ describe("BarcodeScanner's camera start", () => {
 });
 
 describe("BarcodeScanner's contiguous re-scans", () => {
-  const FIRST_UPC = "012345678905";
-  const SECOND_UPC = "036000291452";
-
   function setUpScanning() {
     const scanSuccessCallback = vi.fn();
     renderScanner(scanSuccessCallback);
@@ -184,18 +192,13 @@ describe("BarcodeScanner's sign that a barcode was read", () => {
     return document.querySelector(".barcode-camera-view__crosshairs--read") !== null;
   }
 
-  function passTime(durationMs: number): Promise<void> {
-    return act(async () => {
-      await vi.advanceTimersByTimeAsync(durationMs);
-    });
-  }
-
   beforeEach(() => {
     vi.useFakeTimers();
     vi.stubGlobal(
       "Audio",
       class {
         play = playSound;
+        load = () => {};
       }
     );
   });
@@ -249,6 +252,7 @@ describe("BarcodeScanner's scan sound", () => {
       "Audio",
       class {
         play = play;
+        load = () => {};
       }
     );
     const scanSuccessCallback = vi.fn();
@@ -257,6 +261,32 @@ describe("BarcodeScanner's scan sound", () => {
     await seeUpc("012345678905");
 
     expect(scanSuccessCallback).toHaveBeenCalledExactlyOnceWith("012345678905");
+  });
+});
+
+// iPhones only let a sound play later on if a tap has loaded or played it before
+describe("BarcodeScanner's scan sound on iPhones", () => {
+  it("is loaded by the first tap, which can be the one on Start scanning", () => {
+    const loadSound = vi.fn();
+    vi.stubGlobal(
+      "Audio",
+      class {
+        play = () => Promise.resolve();
+        load = loadSound;
+      }
+    );
+    installFakeCamera({ isPageTapped: false });
+    const { unmount } = renderScanner();
+    expect(loadSound).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Start scanning" }));
+    expect(loadSound).toHaveBeenCalledOnce();
+
+    // Loading it again could cut off a beep
+    fireEvent.click(screen.getByRole("button", { name: "Keyboard" }));
+    unmount();
+    fireEvent.click(document.body);
+    expect(loadSound).toHaveBeenCalledOnce();
   });
 });
 
@@ -316,9 +346,6 @@ describe("BarcodeScanner's reads", () => {
 });
 
 describe("BarcodeScanner's pausing", () => {
-  const FIRST_UPC = "012345678905";
-  const SECOND_UPC = "036000291452";
-
   function setUpPausing() {
     const { stopTrack, getUserMedia } = installFakeCamera();
     const scanSuccessCallback = vi.fn();
@@ -516,9 +543,6 @@ describe("BarcodeScanner's zoom", () => {
 });
 
 describe("BarcodeScanner's recovery after the page was hidden", () => {
-  const FIRST_UPC = "012345678905";
-  const SECOND_UPC = "036000291452";
-
   async function setUpScanning(cameraOptions: Parameters<typeof installFakeCamera>[0] = {}) {
     const camera = installFakeCamera(cameraOptions);
     const callbacks = { scanSuccessCallback: vi.fn(), scanErrorCallback: vi.fn() };
@@ -532,12 +556,6 @@ describe("BarcodeScanner's recovery after the page was hidden", () => {
       unmount,
       setIsPaused: (isPaused: boolean) => rerender(getScannerElement({ ...callbacks, isPaused })),
     };
-  }
-
-  function passTime(durationMs: number): Promise<void> {
-    return act(async () => {
-      await vi.advanceTimersByTimeAsync(durationMs);
-    });
   }
 
   function getStartButton() {
@@ -595,6 +613,122 @@ describe("BarcodeScanner's recovery after the page was hidden", () => {
 
     expect(scanSuccessCallback).not.toHaveBeenCalled();
     expect(scanErrorCallback).not.toHaveBeenCalled();
+  });
+
+  it("drops the outcome of a read from before the page was hidden, even once it's visible again", async () => {
+    const { scanSuccessCallback, scanErrorCallback } = await setUpScanning();
+
+    await setIsPageHidden(true);
+    await setIsPageHidden(false);
+    await passTime(100);
+    await seeUpc(FIRST_UPC);
+    expect(scanSuccessCallback).not.toHaveBeenCalled();
+
+    await passTime(100);
+    expect(getPendingReadCount()).toBe(1);
+    await setIsPageHidden(true);
+    await setIsPageHidden(false);
+    await failRead("Out of memory");
+    expect(scanErrorCallback).not.toHaveBeenCalled();
+
+    await seeUpc(FIRST_UPC);
+    expect(scanSuccessCallback.mock.calls).toEqual([[FIRST_UPC]]);
+  });
+
+  // The preview may still show the frame from before the phone was locked, and reading that would scan
+  // the same UPC again
+  describe("doesn't read an old frame", () => {
+    it("before the preview is playing again", async () => {
+      const { playVideo } = await setUpScanning();
+      await readRawValues();
+      let finishPlaying = () => {};
+      playVideo.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishPlaying = resolve;
+          })
+      );
+
+      await setIsPageHidden(true);
+      await setIsPageHidden(false);
+      await passTime(1000);
+      expect(getPendingReadCount()).toBe(0);
+
+      finishPlaying();
+      await passTime(100);
+      expect(getPendingReadCount()).toBe(1);
+    });
+
+    it("while the camera is still muted", async () => {
+      const { setIsCameraMuted } = await setUpScanning();
+      await readRawValues();
+
+      await setIsPageHidden(true);
+      await setIsCameraMuted(true);
+      await setIsPageHidden(false);
+      await passTime(1000);
+      expect(getPendingReadCount()).toBe(0);
+
+      await setIsCameraMuted(false);
+      await passTime(100);
+      expect(getPendingReadCount()).toBe(1);
+    });
+
+    describe("in browsers that report new frames", () => {
+      let showNewFrame = () => {};
+
+      beforeEach(() => {
+        Object.defineProperty(HTMLVideoElement.prototype, "requestVideoFrameCallback", {
+          configurable: true,
+          value: (handleFrame: () => void) => {
+            showNewFrame = handleFrame;
+          },
+        });
+      });
+
+      afterEach(() => {
+        Reflect.deleteProperty(HTMLVideoElement.prototype, "requestVideoFrameCallback");
+      });
+
+      async function setUpReturn() {
+        installFakeCamera();
+        renderScanner();
+        await passTime(100);
+        showNewFrame();
+        await readRawValues();
+        await setIsPageHidden(true);
+        await setIsPageHidden(false);
+        await passTime(100);
+        expect(getPendingReadCount()).toBe(0);
+      }
+
+      it("until there is a new one", async () => {
+        await setUpReturn();
+
+        showNewFrame();
+        await passTime(100);
+
+        expect(getPendingReadCount()).toBe(1);
+      });
+
+      it("nor when the page is hidden again before that", async () => {
+        await setUpReturn();
+
+        await setIsPageHidden(true);
+        showNewFrame();
+        await passTime(1000);
+
+        expect(getPendingReadCount()).toBe(0);
+      });
+
+      it("but doesn't wait forever", async () => {
+        await setUpReturn();
+
+        await passTime(1000);
+
+        expect(getPendingReadCount()).toBe(1);
+      });
+    });
   });
 
   it("never reads twice at once when the page is hidden and shown quickly", async () => {
@@ -883,10 +1017,10 @@ describe("BarcodeScanner's failures", () => {
     setIsReaderDownloadable(false);
     const scanSuccessCallback = vi.fn();
     renderScanner(scanSuccessCallback);
-    const failedRetryButton = await screen.findByRole("button", { name: "Retry" });
+    const firstRetryButton = await screen.findByRole("button", { name: "Retry" });
     expect(readerFileUrls).toHaveLength(1);
 
-    fireEvent.click(failedRetryButton);
+    fireEvent.click(firstRetryButton);
     expect(screen.queryByRole("alert")).toBeNull();
     await screen.findByRole("alert");
     expect(readerFileUrls).toHaveLength(2);

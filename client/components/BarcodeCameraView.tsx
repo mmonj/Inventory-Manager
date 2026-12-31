@@ -43,6 +43,7 @@ interface IZoomableCamera {
 interface Props {
   scanSuccessCallback: TScanSuccessCallback;
   scanErrorCallback: TScanErrorCallback;
+  playScanSound: () => void;
   isPaused: boolean;
   // Kept by the parent, so it outlives this view
   preferredZoom: number;
@@ -52,6 +53,7 @@ interface Props {
 export function BarcodeCameraView({
   scanSuccessCallback,
   scanErrorCallback,
+  playScanSound,
   isPaused,
   preferredZoom,
   onZoomChange,
@@ -66,14 +68,18 @@ export function BarcodeCameraView({
   const videoRef = useRef<HTMLVideoElement>(null);
   const crosshairsRef = useRef<HTMLDivElement>(null);
   const readTimeRef = useRef<HTMLDivElement>(null);
-  const scanSoundRef = useRef<HTMLAudioElement | null>(null);
   const flashTimeoutIdRef = useRef<number | undefined>(undefined);
   const lastSightingRef = useRef({ upc: "", timeSeenMs: 0 });
 
   // Lets the camera, which is only started once, use the props of the latest render
-  const latestPropsRef = useRef({ scanSuccessCallback, scanErrorCallback, isPaused });
+  const latestPropsRef = useRef({
+    scanSuccessCallback,
+    scanErrorCallback,
+    playScanSound,
+    isPaused,
+  });
   useEffect(() => {
-    latestPropsRef.current = { scanSuccessCallback, scanErrorCallback, isPaused };
+    latestPropsRef.current = { scanSuccessCallback, scanErrorCallback, playScanSound, isPaused };
   });
 
   function flashCrosshairs(): void {
@@ -98,10 +104,7 @@ export function BarcodeCameraView({
     }
 
     flashCrosshairs();
-    // The sound may need a download, so without signal it can stall or fail. The scan can't wait on it.
-    scanSoundRef.current?.play().catch((error: unknown) => {
-      console.error("Failed to play the scan sound. ", error);
-    });
+    latestPropsRef.current.playScanSound();
     void latestPropsRef.current.scanSuccessCallback(upc);
   }
 
@@ -112,31 +115,24 @@ export function BarcodeCameraView({
   }
 
   useEffect(() => {
-    scanSoundRef.current = new Audio(
-      djangoContext.STATIC_URL + "public/stock_tracker/scan_sound.mp3"
-    );
-  }, [djangoContext.STATIC_URL]);
-
-  useEffect(() => {
     const video = videoRef.current!;
     const crosshairs = crosshairsRef.current!;
     const canvas = document.createElement("canvas");
     let hasStopped = false;
     let barcodeReader: TBarcodeReader | null = null;
+    // Whether the video shows what the camera sees now, and not a frame from before the page was hidden
+    let isVideoCurrent = false;
+    let timesHidden = 0;
     let isReading = false;
     let nextReadTimeoutId: number | undefined;
 
-    // Checked again after a read, since any of these may have changed during it
     function isReadingAllowed(): boolean {
-      return (
-        !hasStopped && !latestPropsRef.current.isPaused && document.visibilityState !== "hidden"
-      );
+      return !hasStopped && !latestPropsRef.current.isPaused;
     }
 
     function stop(): void {
       hasStopped = true;
       window.clearTimeout(nextReadTimeoutId);
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
       endCameraSession();
     }
 
@@ -151,8 +147,7 @@ export function BarcodeCameraView({
     /** Safe to call at any time: there's never more than one read under way or scheduled. */
     function scheduleNextRead(delayMs: number): void {
       window.clearTimeout(nextReadTimeoutId);
-      if (hasStopped || isReading || barcodeReader === null) return;
-      if (document.visibilityState === "hidden") return;
+      if (hasStopped || isReading || !isVideoCurrent || barcodeReader === null) return;
 
       const loadedReader = barcodeReader;
       nextReadTimeoutId = window.setTimeout(() => void readFrame(loadedReader), delayMs);
@@ -160,8 +155,14 @@ export function BarcodeCameraView({
 
     async function readFrame(loadedReader: TBarcodeReader): Promise<void> {
       const startTimeMs = performance.now();
+      const timesHiddenAtStart = timesHidden;
       let upc: string | null = null;
       isReading = true;
+
+      // The scanner may have been closed or paused during the read, or the page hidden
+      function isOutcomeWanted(): boolean {
+        return isReadingAllowed() && timesHidden === timesHiddenAtStart;
+      }
 
       try {
         if (isReadingAllowed() && copyCrosshairsArea(video, crosshairs, canvas)) {
@@ -169,7 +170,7 @@ export function BarcodeCameraView({
           if (import.meta.env.DEV) showReadTime(performance.now() - startTimeMs, video);
         }
       } catch (error) {
-        if (isReadingAllowed()) {
+        if (isOutcomeWanted()) {
           latestPropsRef.current.scanErrorCallback(
             error instanceof Error ? error.message : String(error)
           );
@@ -180,12 +181,7 @@ export function BarcodeCameraView({
       const elapsedMs = performance.now() - startTimeMs;
       scheduleNextRead(Math.max(0, 1000 / MAX_READS_PER_SECOND - elapsedMs));
 
-      if (upc !== null && isReadingAllowed()) handleSighting(upc);
-    }
-
-    function handleVisibilityChange(): void {
-      if (document.visibilityState === "hidden") window.clearTimeout(nextReadTimeoutId);
-      else scheduleNextRead(0);
+      if (upc !== null && isOutcomeWanted()) handleSighting(upc);
     }
 
     const endCameraSession = startCameraSession({
@@ -194,6 +190,14 @@ export function BarcodeCameraView({
         const zoomRange = getZoomRange(track);
         // A new object every time, so the zoom is set again
         setZoomableCamera(zoomRange === null ? null : { track, zoomRange });
+
+        isVideoCurrent = true;
+        scheduleNextRead(0);
+      },
+      onPageHidden: () => {
+        isVideoCurrent = false;
+        timesHidden++;
+        window.clearTimeout(nextReadTimeoutId);
       },
       onFailure: (error, wasPlaying) => {
         // A restart may fail only because browsers want a tap first, so just ask for one
@@ -201,7 +205,6 @@ export function BarcodeCameraView({
         fail({ solution: "start scanning", message }, error);
       },
     });
-    document.addEventListener("visibilitychange", handleVisibilityChange);
 
     loadBarcodeReader(djangoContext.STATIC_URL).then(
       (loadedReader) => {

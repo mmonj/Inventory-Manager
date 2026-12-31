@@ -11,6 +11,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { BarcodeCameraView } from "@client/components/BarcodeCameraView";
 import { StartScanningButton } from "@client/components/StartScanningButton";
 import { useLeavePrompt } from "@client/hooks/useLeavePrompt";
+import { useScanSound } from "@client/hooks/useScanSound";
 import { TScanErrorCallback, TScanSuccessCallback } from "@client/types";
 import { loadBarcodeReader } from "@client/util/barcodeReader";
 
@@ -103,6 +104,7 @@ export function BarcodeScanner({
   const isCameraAllowed = isStartPressed || isPageTapped;
 
   useLeavePrompt();
+  const playScanSound = useScanSound(djangoContext.STATIC_URL);
 
   // Started before the camera is, since signal in stores is unreliable. The camera view waits for
   // the same download and shows the error if it fails.
@@ -145,6 +147,7 @@ export function BarcodeScanner({
           <BarcodeCameraView
             scanSuccessCallback={scanSuccessCallback}
             scanErrorCallback={scanErrorCallback}
+            playScanSound={playScanSound}
             isPaused={isPaused}
             preferredZoom={scannerZoom}
             onZoomChange={setScannerZoom}

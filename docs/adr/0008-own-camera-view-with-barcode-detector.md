@@ -13,6 +13,6 @@ We always use the package's decoder, even in browsers that have their own `Barco
 ## Consequences
 
 - Starting and stopping the camera, permission errors, zoom, and recovering after the phone was locked are now our code to maintain.
-- The decoder returns a UPC as 13 digits with an extra leading zero. The camera view strips it, so the rest of the app only ever sees 12-digit UPCs.
+- The decoder returns a UPC as 13 digits with an extra leading zero. Our barcode reader module strips it, so the rest of the app only ever sees 12-digit UPCs.
 - The `.wasm` file has to match the installed package version, so a test compares them. Upgrading the package means replacing the file too.
 - The first visit downloads about 415 KB (gzipped) more, which the browser then caches.

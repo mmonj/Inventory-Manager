@@ -1,15 +1,11 @@
 import { act } from "@testing-library/react";
 import { vi } from "vitest";
 
+import type { IZoomRange } from "@client/util/barcodeCamera";
+
 // Stands in for the two things a scanner test can't have: a camera, and the `barcode-detector`
 // package. A test file replaces the package with this module:
 //   vi.mock("barcode-detector/ponyfill", () => import("@client/util/testing/fakeBarcodeCamera"));
-
-interface IZoomRange {
-  min: number;
-  max: number;
-  step: number;
-}
 
 interface IFakeCameraOptions {
   isPageTapped?: boolean;
