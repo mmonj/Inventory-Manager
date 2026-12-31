@@ -371,6 +371,7 @@ export function BarcodeCameraView({
               aria-label="Camera preview"
               muted
               playsInline
+              disablePictureInPicture
             />
             <div
               ref={scanAreaRef}

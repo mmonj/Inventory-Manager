@@ -98,6 +98,13 @@ describe("BarcodeScanner's leave prompt", () => {
 
 // Browsers ignore the leave prompt on a page the user hasn't tapped yet
 describe("BarcodeScanner's camera start", () => {
+  it("asks the browser not to offer the preview in a floating window", () => {
+    renderScanner();
+
+    const preview = screen.getByLabelText("Camera preview");
+    expect(preview.hasAttribute("disablepictureinpicture")).toBe(true);
+  });
+
   it("waits for a tap on Start scanning when the page hasn't been tapped", () => {
     const { getUserMedia } = installFakeCamera({ isPageTapped: false });
     renderScanner();
