@@ -167,6 +167,27 @@ export function createProductLocatorApi(csrfToken: string) {
       );
     },
 
+    previewSameNameCarryover(
+      query: interfaces.IGetSameNameCarryoverPreviewRequest
+    ): ApiPromise<interfaces.ISameNameCarryoverPreview> {
+      const searchParams = new URLSearchParams({ created_since: query.created_since });
+
+      return fetchByReactivated<interfaces.ISameNameCarryoverPreview>(
+        `${reverse("product_locator:get_same_name_carryover_preview")}?${searchParams.toString()}`,
+        csrfToken,
+        "GET"
+      );
+    },
+
+    applySameNameCarryover(
+      body: interfaces.IApplySameNameCarryoverRequest
+    ): ApiPromise<interfaces.ISameNameCarryoverApplied> {
+      return fetchByReactivated<
+        interfaces.ISameNameCarryoverApplied,
+        interfaces.IApplySameNameCarryoverRequest
+      >(reverse("product_locator:apply_same_name_carryover"), csrfToken, "POST", body);
+    },
+
     applyPlanogramUpdate(
       planogramUpdateId: number
     ): ApiPromise<interfaces.IPlanogramUpdateApplied> {

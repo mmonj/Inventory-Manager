@@ -6,13 +6,14 @@ import { AnimatePresence, LazyMotion, domAnimation, m } from "motion/react";
 import { Alert, Badge, Button, Card, Dropdown, ListGroup } from "react-bootstrap";
 import Select from "react-select";
 
-import { faEraser, faList, faPencilAlt, faTrash } from "@fortawesome/free-solid-svg-icons";
+import { faEraser, faLink, faList, faPencilAlt, faTrash } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { Layout } from "@client/components/Layout";
 import { LoadingSpinner } from "@client/components/LoadingSpinner";
 import { EditPlanogramModal } from "@client/components/productLocator/EditPlanogramModal";
 import { NavigationBar } from "@client/components/productLocator/NavigationBar";
 import { PlanogramProductsModal } from "@client/components/productLocator/PlanogramProductsModal";
+import { SameNameCarryoverModal } from "@client/components/productLocator/SameNameCarryoverModal";
 import { usePlanogramList } from "@client/hooks/productLocator/usePlanogramList";
 import { getErrorMessages } from "@client/util/commonUtil";
 import {
@@ -31,6 +32,7 @@ export function Template(props: templates.ProductLocatorManagePlanograms) {
   const [selectedStore, setSelectedStore] = useState<SelectOption | null>(null);
   const [editingPlanogram, setEditingPlanogram] = useState<EditablePlanogram | null>(null);
   const [viewingPlanogram, setViewingPlanogram] = useState<ViewedPlanogram | null>(null);
+  const [isSameNameCarryoverOpen, setIsSameNameCarryoverOpen] = useState(false);
   const planogramList = usePlanogramList(selectedStore?.value ?? null);
   const { planograms, isListLoading, listErrorMessages } = planogramList;
 
@@ -141,6 +143,13 @@ export function Template(props: templates.ProductLocatorManagePlanograms) {
     <Layout title="Manage Planograms" navbar={<NavigationBar />}>
       <section className="mw-rem-70 mx-auto p-3">
         <h1 className="m-3 text-center">Manage Planograms</h1>
+
+        <div className="d-flex justify-content-end mb-3">
+          <Button variant="outline-primary" onClick={() => setIsSameNameCarryoverOpen(true)}>
+            <FontAwesomeIcon icon={faLink} className="me-2" />
+            Fix Unmatched Product Associations
+          </Button>
+        </div>
 
         {/* Store Selection */}
         <Card className="shadow-sm border-0 mb-4">
@@ -417,6 +426,13 @@ export function Template(props: templates.ProductLocatorManagePlanograms) {
           planogram={editingPlanogram}
           planoTypeChoices={props.plano_type_choices}
           onSuccess={() => void planogramList.refreshPlanograms()}
+        />
+      )}
+
+      {isSameNameCarryoverOpen && (
+        <SameNameCarryoverModal
+          onHide={() => setIsSameNameCarryoverOpen(false)}
+          applyCarryover={planogramList.applySameNameCarryover.mutateAsync}
         />
       )}
 

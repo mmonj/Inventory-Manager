@@ -2,7 +2,7 @@ from typing import Literal, NamedTuple
 
 from reactivated import Pick, interface
 
-from ..models import Planogram, PlanogramUpdate, Product, ProductScanAudit
+from ..models import HomeLocation, Planogram, PlanogramUpdate, Product, ProductScanAudit
 
 
 @interface
@@ -151,3 +151,32 @@ class IPlanogramEdited(NamedTuple):
 class IPlanogramCreated(NamedTuple):
     planogram: Pick[Planogram, "pk", "name", "date_start", "date_end", "plano_type_info"]
     num_products: int
+
+
+class TCarryoverGain(NamedTuple):
+    home_location: Pick[
+        HomeLocation, "pk", "name", "planogram.pk", "planogram.name", "planogram.store.name"
+    ]
+    # Applying the planogram's pending update replaces its layout, which may undo this gain
+    has_pending_update: bool
+
+
+class TCarryoverPreviewMember(NamedTuple):
+    product: Pick[Product, "pk", "upc"]
+    gains: list[TCarryoverGain]
+
+
+class TCarryoverPreviewGroup(NamedTuple):
+    name: str
+    members: list[TCarryoverPreviewMember]
+
+
+@interface
+class ISameNameCarryoverPreview(NamedTuple):
+    groups: list[TCarryoverPreviewGroup]
+
+
+@interface
+class ISameNameCarryoverApplied(NamedTuple):
+    num_products_changed: int
+    num_home_locations_gained: int

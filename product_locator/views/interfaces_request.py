@@ -32,6 +32,27 @@ class ICarryOverHomeLocationsRequest(NamedTuple):
 
 
 @interface
+class IGetSameNameCarryoverPreviewRequest(NamedTuple):
+    created_since: str
+
+
+class TApprovedCarryoverMember(NamedTuple):
+    product_id: int
+    home_location_ids: list[int]
+
+
+class TApprovedCarryoverGroup(NamedTuple):
+    members: list[TApprovedCarryoverMember]
+
+
+@interface
+class IApplySameNameCarryoverRequest(NamedTuple):
+    created_since: str
+    # The gains as previewed, so a group that changed since then is refused
+    groups: list[TApprovedCarryoverGroup]
+
+
+@interface
 class IEditPlanogramRequest(NamedTuple):
     name: str
     plano_type: str

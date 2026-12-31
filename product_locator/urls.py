@@ -87,6 +87,16 @@ ajax = [
         ajax_views.create_planogram,
         name="create_planogram",
     ),
+    path(
+        "ajax/get_same_name_carryover_preview/",
+        ajax_views.get_same_name_carryover_preview,
+        name="get_same_name_carryover_preview",
+    ),
+    path(
+        "ajax/apply_same_name_carryover/",
+        ajax_views.apply_same_name_carryover,
+        name="apply_same_name_carryover",
+    ),
 ]
 
 api = [

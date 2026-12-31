@@ -11,18 +11,20 @@ from rest_framework.request import Request as DrfRequest
 
 from server.utils.common import error_json_response, validate_structure
 
-from .. import home_locations, planogram_import, planogram_updates
+from .. import home_locations, planogram_import, planogram_updates, same_name_carryover
 from ..models import HomeLocation, Planogram, PlanogramUpdate, Product, ProductScanAudit, Store
 from . import interfaces_response
 from .home_location_snapshot import take_home_location_snapshot
 from .interfaces_request import (
     IAddNewProductLocationRequest,
     IAddUpcToScanAuditRequest,
+    IApplySameNameCarryoverRequest,
     ICarryOverHomeLocationsRequest,
     ICreateNewScanAuditRequest,
     ICreatePlanogramRequest,
     IEditPlanogramRequest,
     IGetProductLocationsByNameRequest,
+    IGetSameNameCarryoverPreviewRequest,
 )
 from .permissions import IsSuperuser
 
@@ -337,4 +339,74 @@ def create_planogram(request: DrfRequest, store_id: int) -> HttpResponse:
 
     return interfaces_response.IPlanogramCreated(
         planogram=planogram, num_products=import_result.value.num_products
+    ).render(request)
+
+
+@api_view(["GET"])
+@permission_classes([IsSuperuser])
+def get_same_name_carryover_preview(request: DrfRequest) -> HttpResponse:
+    request_data = validate_structure(request.GET, IGetSameNameCarryoverPreviewRequest)
+
+    date_result = same_name_carryover.parse_created_since(request_data.created_since)
+    if not date_result.ok:
+        return error_json_response(date_result.err, status=400)
+
+    planogram_ids_with_pending_update = set(
+        PlanogramUpdate.objects.filter(status=PlanogramUpdate.Status.PENDING).values_list(
+            "planogram_id", flat=True
+        )
+    )
+
+    return interfaces_response.ISameNameCarryoverPreview(
+        groups=[
+            interfaces_response.TCarryoverPreviewGroup(
+                name=group.name,
+                members=[
+                    interfaces_response.TCarryoverPreviewMember(
+                        product=member.product,
+                        gains=[
+                            interfaces_response.TCarryoverGain(
+                                home_location=home_location,
+                                has_pending_update=home_location.planogram_id
+                                in planogram_ids_with_pending_update,
+                            )
+                            for home_location in member.gained_home_locations
+                        ],
+                    )
+                    for member in group.members
+                ],
+            )
+            for group in same_name_carryover.find_carryover_groups(date_result.value)
+        ]
+    ).render(request)
+
+
+@api_view(["POST"])
+@permission_classes([IsSuperuser])
+def apply_same_name_carryover(request: DrfRequest) -> HttpResponse:
+    request_data = validate_structure(request.data, IApplySameNameCarryoverRequest)
+
+    date_result = same_name_carryover.parse_created_since(request_data.created_since)
+    if not date_result.ok:
+        return error_json_response(date_result.err, status=400)
+
+    apply_result = same_name_carryover.apply_same_name_carryover(
+        date_result.value,
+        [
+            frozenset(
+                same_name_carryover.TGainedPlacement(
+                    product_id=member.product_id, home_location_id=home_location_id
+                )
+                for member in group.members
+                for home_location_id in member.home_location_ids
+            )
+            for group in request_data.groups
+        ],
+    )
+    if not apply_result.ok:
+        return error_json_response(apply_result.err, status=400)
+
+    return interfaces_response.ISameNameCarryoverApplied(
+        num_products_changed=apply_result.value.num_products_changed,
+        num_home_locations_gained=apply_result.value.num_home_locations_gained,
     ).render(request)

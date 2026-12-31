@@ -48,6 +48,13 @@ export function usePlanogramList(storeId: number | null) {
     onSuccess: refreshPlanograms,
   });
 
+  // Covers every store, so any store's list can change
+  const applySameNameCarryover = useMutation({
+    mutationFn: (body: interfaces.IApplySameNameCarryoverRequest) =>
+      fetchJsonOrThrow(productLocatorApi.applySameNameCarryover(body)),
+    onSuccess: refreshPlanograms,
+  });
+
   return {
     planograms: planogramsQuery.data?.planograms,
     isListLoading: planogramsQuery.isLoading,
@@ -56,5 +63,6 @@ export function usePlanogramList(storeId: number | null) {
     deletePlanogram,
     clearPlanogram,
     createPlanogram,
+    applySameNameCarryover,
   };
 }
