@@ -7,12 +7,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Context } from "@reactivated";
 
 import { BarcodeScanner } from "@client/components/BarcodeScanner";
+import { saveScannerSettings } from "@client/util/scannerSettings";
 import {
   getPendingReadCount,
   installFakeCamera,
   readRawValues,
   seeUpc,
-  setIsPageHidden,
 } from "@client/util/testing/fakeBarcodeCamera";
 
 type TContextValue = React.ContextType<typeof Context>;
@@ -82,6 +82,8 @@ async function measureReadIntervalMs(): Promise<number> {
 beforeEach(() => {
   vi.useFakeTimers();
   localStorage.clear();
+  // So that a single read is a scan
+  saveScannerSettings({ isDoubleCheckOn: false });
   installFakeCamera();
   vi.stubGlobal(
     "Audio",
@@ -135,7 +137,7 @@ describe("The scan speed setting", () => {
   it("changes how often the camera is read, and is kept after a page reload", async () => {
     renderScanner();
     openSettings();
-    expect(getChosen("Scan speed")).toBe("15 per second");
+    expect(getChosen("Scan speed")).toBe("10 per second");
 
     choose("Scan speed", "5 per second");
     await closeSettings();
@@ -243,21 +245,12 @@ describe("The vibration setting", () => {
 });
 
 describe("The double-check setting", () => {
-  async function setUpDoubleCheck() {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it("is on by default and needs a second read of the same UPC, whatever the frames in between without a barcode", async () => {
     const { getScannedUpcs } = renderScanner();
-    await seeUpc(FIRST_UPC);
-    expect(getScannedUpcs()).toEqual([FIRST_UPC]);
-
-    cleanup();
-    const scanner = renderScanner();
-    openSettings();
-    fireEvent.click(screen.getByLabelText("Double-check scans"));
-    await closeSettings();
-    return scanner;
-  }
-
-  it("needs a second read of the same UPC, whatever the frames in between without a barcode", async () => {
-    const { getScannedUpcs } = await setUpDoubleCheck();
 
     await seeUpc(FIRST_UPC);
     await readRawValues();
@@ -268,7 +261,7 @@ describe("The double-check setting", () => {
   });
 
   it("drops a UPC that was read only once among others", async () => {
-    const { getScannedUpcs } = await setUpDoubleCheck();
+    const { getScannedUpcs } = renderScanner();
 
     await seeUpc(FIRST_UPC);
     await seeUpc(SECOND_UPC);
@@ -280,7 +273,7 @@ describe("The double-check setting", () => {
   });
 
   it("starts over when the second read comes more than a second later", async () => {
-    const { getScannedUpcs } = await setUpDoubleCheck();
+    const { getScannedUpcs } = renderScanner();
 
     await seeUpc(FIRST_UPC);
     await passTime(1100);
@@ -292,7 +285,7 @@ describe("The double-check setting", () => {
   });
 
   it("still scans a barcode once when it stays in view but is rarely read", async () => {
-    const { getScannedUpcs } = await setUpDoubleCheck();
+    const { getScannedUpcs } = renderScanner();
     await seeUpc(FIRST_UPC);
     await seeUpc(FIRST_UPC);
 
@@ -304,103 +297,17 @@ describe("The double-check setting", () => {
 
     expect(getScannedUpcs()).toEqual([FIRST_UPC]);
   });
-});
 
-describe("The keep screen on setting", () => {
-  /** The browser drops every wake lock when the page is hidden. */
-  function installFakeWakeLock() {
-    let activeLockCount = 0;
-    const request = vi.fn(() => {
-      let isActive = true;
-      activeLockCount++;
-      const release = () => {
-        if (isActive) activeLockCount--;
-        isActive = false;
-        return Promise.resolve();
-      };
-      document.addEventListener("visibilitychange", () => {
-        if (document.visibilityState === "hidden") void release();
-      });
-      return Promise.resolve({ release });
-    });
-    Object.assign(navigator, { wakeLock: { request } });
-    return { request, getActiveLockCount: () => activeLockCount };
-  }
-
-  async function turnOn(): Promise<void> {
-    openSettings();
-    fireEvent.click(screen.getByLabelText("Keep screen on"));
-    await passTime(0);
-  }
-
-  it("is off until it's turned on, and lasts while the camera view is on", async () => {
-    const { getActiveLockCount } = installFakeWakeLock();
-    renderScanner();
-    await passTime(100);
-    expect(getActiveLockCount()).toBe(0);
-
-    await turnOn();
-    expect(getActiveLockCount()).toBe(1);
-    await closeSettings();
-    expect(getActiveLockCount()).toBe(1);
-
-    fireEvent.click(screen.getByRole("button", { name: "Keyboard" }));
-    await passTime(0);
-    expect(getActiveLockCount()).toBe(0);
-  });
-
-  it("works again after the page was hidden", async () => {
-    const { getActiveLockCount } = installFakeWakeLock();
-    renderScanner();
-    await turnOn();
-
-    await setIsPageHidden(true);
-    expect(getActiveLockCount()).toBe(0);
-    await setIsPageHidden(false);
-    await passTime(0);
-
-    expect(getActiveLockCount()).toBe(1);
-  });
-
-  it("lets the screen turn off when the camera fails", async () => {
-    const { getActiveLockCount } = installFakeWakeLock();
-    const { getUserMedia, endCamera } = installFakeCameraKeepingWakeLock();
-    renderScanner();
-    await turnOn();
-    await closeSettings();
-
-    getUserMedia.mockRejectedValue(new DOMException("In use", "NotReadableError"));
-    await endCamera();
-    await passTime(100);
-
-    expect(screen.getByRole("button", { name: "Start scanning" })).toBeTruthy();
-    expect(getActiveLockCount()).toBe(0);
-  });
-
-  it("doesn't get in the way of scanning when the phone refuses", async () => {
-    const { request } = installFakeWakeLock();
-    request.mockRejectedValue(new DOMException("Low battery", "NotAllowedError"));
+  it("scans on the first read once it's turned off", async () => {
     const { getScannedUpcs } = renderScanner();
-    await turnOn();
+    openSettings();
+    fireEvent.click(screen.getByLabelText("Double-check scans"));
     await closeSettings();
 
     await seeUpc(FIRST_UPC);
 
     expect(getScannedUpcs()).toEqual([FIRST_UPC]);
   });
-
-  it("is hidden when the browser can't keep the screen on", () => {
-    renderScanner();
-    openSettings();
-    expect(screen.queryByLabelText("Keep screen on")).toBeNull();
-  });
-
-  function installFakeCameraKeepingWakeLock() {
-    const { wakeLock } = navigator;
-    const fakeCamera = installFakeCamera();
-    Object.assign(navigator, { wakeLock });
-    return fakeCamera;
-  }
 });
 
 describe("Resetting the scanner settings", () => {
@@ -427,7 +334,7 @@ describe("Resetting the scanner settings", () => {
 
     reloadScanner();
     openSettings();
-    expect(getChosen("Scan speed")).toBe("15 per second");
+    expect(getChosen("Scan speed")).toBe("10 per second");
     expect(getChosen("Crosshairs width")).toBe("Medium");
   });
 
@@ -451,7 +358,7 @@ describe("The saved scanner settings", () => {
     renderScanner();
     openSettings();
 
-    expect(getChosen("Scan speed")).toBe("15 per second");
+    expect(getChosen("Scan speed")).toBe("10 per second");
     expect(getChosen("Crosshairs width")).toBe("Large");
     expect(screen.getByLabelText<HTMLInputElement>("Scan sound").checked).toBe(true);
   });
@@ -463,7 +370,7 @@ describe("The saved scanner settings", () => {
       localStorage.setItem("scanner-settings", savedSettingsJson);
       renderScanner();
       openSettings();
-      expect(getChosen("Scan speed")).toBe("15 per second");
+      expect(getChosen("Scan speed")).toBe("10 per second");
     }
   );
 
@@ -491,7 +398,7 @@ describe("The saved scanner settings", () => {
     });
     renderScanner();
     openSettings();
-    choose("Scan speed", "10 per second");
-    expect(getChosen("Scan speed")).toBe("10 per second");
+    choose("Scan speed", "5 per second");
+    expect(getChosen("Scan speed")).toBe("5 per second");
   });
 });

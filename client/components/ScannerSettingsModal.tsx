@@ -4,7 +4,6 @@ import Button from "react-bootstrap/Button";
 import Form from "react-bootstrap/Form";
 import Modal from "react-bootstrap/Modal";
 
-import { canKeepScreenOn } from "@client/hooks/useScreenWakeLock";
 import { IZoomRange, limitZoom } from "@client/util/barcodeCamera";
 import {
   CROSSHAIRS_WIDTHS,
@@ -129,21 +128,6 @@ export function ScannerSettingsModal({
               Reads each barcode twice to avoid wrong UPCs. Slightly slower.
             </Form.Text>
           </div>
-          {canKeepScreenOn() && (
-            <div>
-              <Form.Check
-                type="switch"
-                id="keep-screen-on"
-                label="Keep screen on"
-                aria-describedby="keep-screen-on-hint"
-                checked={settings.isScreenKeptOn}
-                onChange={(event) => onChange({ isScreenKeptOn: event.target.checked })}
-              />
-              <Form.Text id="keep-screen-on-hint">
-                While the camera is on. Uses more battery.
-              </Form.Text>
-            </div>
-          )}
         </div>
       </Modal.Body>
       <Modal.Footer className="justify-content-between">

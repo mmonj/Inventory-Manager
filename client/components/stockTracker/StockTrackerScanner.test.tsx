@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Context, templates } from "@reactivated";
 
 import { Template } from "@client/templates/StockTrackerScanner";
+import { saveScannerSettings } from "@client/util/scannerSettings";
 import { installFakeCamera, seeUpc } from "@client/util/testing/fakeBarcodeCamera";
 
 type TContextValue = React.ContextType<typeof Context>;
@@ -37,6 +38,8 @@ function replyToScan(_url: string, init: RequestInit) {
 }
 
 beforeEach(() => {
+  // So that a single read is a scan
+  saveScannerSettings({ isDoubleCheckOn: false });
   installFakeCamera();
   vi.stubGlobal("fetch", vi.fn(replyToScan));
   vi.stubGlobal(

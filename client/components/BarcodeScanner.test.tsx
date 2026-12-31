@@ -9,6 +9,7 @@ import { Mock, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Context } from "@reactivated";
 
 import { BarcodeScanner } from "@client/components/BarcodeScanner";
+import { saveScannerSettings } from "@client/util/scannerSettings";
 import {
   ZXING_WASM_VERSION,
   failRead,
@@ -63,6 +64,8 @@ async function expectKeyboardToWork(scanSuccessCallback: Mock) {
 }
 
 beforeEach(() => {
+  // So that a single read is a scan
+  saveScannerSettings({ isDoubleCheckOn: false });
   installFakeCamera();
   vi.stubGlobal(
     "Audio",
@@ -327,7 +330,7 @@ describe("BarcodeScanner's reads", () => {
     expect(scanSuccessCallback).toHaveBeenCalledExactlyOnceWith("012345678905");
   });
 
-  it("start one at a time, at most 15 times a second", async () => {
+  it("start one at a time, at most 10 times a second by default", async () => {
     vi.useFakeTimers();
     renderScanner();
 
@@ -338,7 +341,7 @@ describe("BarcodeScanner's reads", () => {
     await readRawValues();
     await readRawValues();
     expect(getPendingReadCount()).toBe(0);
-    await vi.advanceTimersByTimeAsync(60);
+    await vi.advanceTimersByTimeAsync(90);
     expect(getPendingReadCount()).toBe(0);
     await vi.advanceTimersByTimeAsync(10);
     expect(getPendingReadCount()).toBe(1);

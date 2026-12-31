@@ -16,18 +16,16 @@ export interface IScannerSettings {
   isVibrationOn: boolean;
   /** Whether a UPC has to be read twice before it counts as a scan. */
   isDoubleCheckOn: boolean;
-  isScreenKeptOn: boolean;
 }
 
 export const DEFAULT_SCANNER_SETTINGS: IScannerSettings = {
-  readsPerSecond: 15,
+  readsPerSecond: 10,
   // Lets the phone be held far enough away for the camera to focus
   defaultZoom: 1.5,
   crosshairsWidth: "medium",
   isSoundOn: true,
   isVibrationOn: false,
-  isDoubleCheckOn: false,
-  isScreenKeptOn: false,
+  isDoubleCheckOn: true,
 };
 
 function isBoolean(value: unknown): boolean {
@@ -41,7 +39,6 @@ const settingValidators: Record<keyof IScannerSettings, (value: unknown) => bool
   isSoundOn: isBoolean,
   isVibrationOn: isBoolean,
   isDoubleCheckOn: isBoolean,
-  isScreenKeptOn: isBoolean,
 };
 
 /** Uses the default for any setting that is missing or invalid. */

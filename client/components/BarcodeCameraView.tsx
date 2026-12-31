@@ -11,7 +11,6 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { ErrorAlert } from "@client/components/ErrorAlert";
 import { ScannerSettingsModal } from "@client/components/ScannerSettingsModal";
 import { StartScanningButton } from "@client/components/StartScanningButton";
-import { useScreenWakeLock } from "@client/hooks/useScreenWakeLock";
 import { TScanErrorCallback, TScanSuccessCallback } from "@client/types";
 import {
   IZoomRange,
@@ -84,8 +83,6 @@ export function BarcodeCameraView({
   const lastSightingRef = useRef({ upc: "", timeSeenMs: 0 });
   // Unlike a sighting, it may still be waiting for the double-check
   const lastReadRef = useRef({ upc: "", timeSeenMs: 0 });
-
-  useScreenWakeLock(settings.isScreenKeptOn && problem === null);
 
   // Lets the camera, which is only started once, use the props of the latest render
   const latestProps = {
