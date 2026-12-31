@@ -132,6 +132,20 @@ def test_assignment_refuses_a_name_outside_the_grammar(
     assert_refused(response)
 
 
+def test_assignment_cleans_whitespace_in_a_new_products_name(
+    logged_in_client: Client, planogram: Planogram, store: Store
+) -> None:
+    response = post_home_location_assignment(
+        logged_in_client,
+        product_name="  Cat \t  Box ",
+        planogram_id=planogram.pk,
+        store_id=store.pk,
+    )
+
+    assert response.status_code == 200
+    assert planogram.locations.get().products.get().name == "Cat Box"
+
+
 def test_assignment_refuses_an_outdated_planogram(
     logged_in_client: Client, planogram: Planogram, store: Store
 ) -> None:

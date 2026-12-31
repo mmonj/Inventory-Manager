@@ -9,6 +9,7 @@ from server.utils.typedefs import TFailure, TResult, TSuccess
 
 from . import home_location_names
 from .models import HomeLocation, Planogram, Product, Store
+from .product_names import normalize_product_name
 from .types import IImportedProductInfo
 
 logger = logging.getLogger("main_logger")
@@ -103,7 +104,7 @@ def assign_home_location(
         return TFailure([planogram_refusal])
 
     with transaction.atomic():
-        product_result = find_or_create_product(upc, product_name)
+        product_result = find_or_create_product(upc, normalize_product_name(product_name))
         if not product_result.ok:
             return product_result
 

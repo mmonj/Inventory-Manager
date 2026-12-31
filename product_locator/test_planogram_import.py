@@ -112,6 +112,31 @@ def test_a_reset_refuses_an_overlong_product_name_at_submit(planogram: Planogram
     assert not PlanogramUpdate.objects.exists()
 
 
+@pytest.mark.parametrize(
+    "line",
+    [
+        f"A1 Section 1 {UPC_1}   Cat \t  Box  ",
+        f"  Cat \t  Box   {UPC_1} A1",
+    ],
+)
+def test_importing_cleans_whitespace_in_product_names(planogram: Planogram, line: str) -> None:
+    import_result = import_planogram(planogram, line)
+
+    assert import_result.ok
+    assert planogram.locations.get().products.get().name == "Cat Box"
+
+
+def test_a_reset_cleans_whitespace_in_product_names(planogram: Planogram) -> None:
+    import_result = import_planogram(
+        planogram, f"A1 Section 1 {UPC_1} Cat \t  Box", reset_label="Fall reset"
+    )
+
+    assert import_result.ok
+    planogram_update = import_result.value.planogram_update
+    assert planogram_update is not None
+    assert planogram_update.new_plano == {"A1": {"upc": UPC_1, "name": "Cat Box"}}
+
+
 def test_a_reset_refuses_an_overlong_label(planogram: Planogram) -> None:
     import_result = import_planogram(
         planogram, f"A1 Section 1 {UPC_1} Cat Box", reset_label="x" * 101

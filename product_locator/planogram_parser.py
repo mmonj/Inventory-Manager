@@ -7,6 +7,7 @@ from natsort import natsorted
 from server.utils.typedefs import TFailure, TResult, TSuccess
 
 from .home_location_names import LOCATION_PATTERN, normalize_location_name
+from .product_names import normalize_product_name
 from .types import IImportedProductInfo
 
 logger = logging.getLogger("main_logger")
@@ -51,7 +52,7 @@ def parse_data(planogram_text_dump: str) -> TResult[list[IImportedProductInfo], 
             product_list.append(
                 {
                     "upc": upc,
-                    "name": match.group("name").strip(),
+                    "name": normalize_product_name(match.group("name")),
                     "location": normalize_location_name(match.group("location")),
                 }
             )
