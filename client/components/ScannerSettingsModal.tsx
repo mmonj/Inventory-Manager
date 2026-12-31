@@ -11,7 +11,6 @@ import {
   READS_PER_SECOND_OPTIONS,
   TCrosshairsWidth,
 } from "@client/util/scannerSettings";
-import { canVibrate } from "@client/util/vibration";
 
 const CROSSHAIRS_WIDTH_LABELS: Record<TCrosshairsWidth, string> = {
   small: "Small",
@@ -106,15 +105,6 @@ export function ScannerSettingsModal({
             checked={settings.isSoundOn}
             onChange={(event) => onChange({ isSoundOn: event.target.checked })}
           />
-          {canVibrate() && (
-            <Form.Check
-              type="switch"
-              id="vibrate-on-scan"
-              label="Vibrate on scan"
-              checked={settings.isVibrationOn}
-              onChange={(event) => onChange({ isVibrationOn: event.target.checked })}
-            />
-          )}
           <div>
             <Form.Check
               type="switch"
@@ -126,6 +116,19 @@ export function ScannerSettingsModal({
             />
             <Form.Text id="double-check-scans-hint">
               Reads each barcode twice to avoid wrong UPCs. Slightly slower.
+            </Form.Text>
+          </div>
+          <div>
+            <Form.Check
+              type="switch"
+              id="pause-after-scan"
+              label="Pause after each scan"
+              aria-describedby="pause-after-scan-hint"
+              checked={settings.isPauseAfterScanOn}
+              onChange={(event) => onChange({ isPauseAfterScanOn: event.target.checked })}
+            />
+            <Form.Text id="pause-after-scan-hint">
+              Freezes the picture until you tap Scan next. Helps when barcodes are close together.
             </Form.Text>
           </div>
         </div>

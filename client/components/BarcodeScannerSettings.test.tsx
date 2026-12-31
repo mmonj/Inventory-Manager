@@ -13,6 +13,7 @@ import {
   installFakeCamera,
   readRawValues,
   seeUpc,
+  setIsPageHidden,
 } from "@client/util/testing/fakeBarcodeCamera";
 
 type TContextValue = React.ContextType<typeof Context>;
@@ -220,30 +221,6 @@ describe("The scan sound setting", () => {
   });
 });
 
-describe("The vibration setting", () => {
-  it("is off until it's turned on, which vibrates once, and then vibrates on every scan", async () => {
-    const vibrate = vi.fn(() => true);
-    Object.assign(navigator, { vibrate });
-    renderScanner();
-    await seeUpc(FIRST_UPC);
-    expect(vibrate).not.toHaveBeenCalled();
-
-    openSettings();
-    fireEvent.click(screen.getByLabelText("Vibrate on scan"));
-    expect(vibrate).toHaveBeenCalledTimes(1);
-
-    await closeSettings();
-    await seeUpc(SECOND_UPC);
-    expect(vibrate).toHaveBeenCalledTimes(2);
-  });
-
-  it("is hidden when the browser can't vibrate the phone", () => {
-    renderScanner();
-    openSettings();
-    expect(screen.queryByLabelText("Vibrate on scan")).toBeNull();
-  });
-});
-
 describe("The double-check setting", () => {
   beforeEach(() => {
     localStorage.clear();
@@ -307,6 +284,185 @@ describe("The double-check setting", () => {
     await seeUpc(FIRST_UPC);
 
     expect(getScannedUpcs()).toEqual([FIRST_UPC]);
+  });
+});
+
+describe("The pause after each scan setting", () => {
+  const zoomRange = { min: 1, max: 8, step: 0.1 };
+
+  function getScanNextButton(): HTMLElement | null {
+    return screen.queryByRole("button", { name: "Scan next" });
+  }
+
+  it("is off by default", async () => {
+    const { getScannedUpcs } = renderScanner();
+    await seeUpc(FIRST_UPC);
+    expect(getScanNextButton()).toBeNull();
+    await seeUpc(SECOND_UPC);
+    expect(getScannedUpcs()).toEqual([FIRST_UPC, SECOND_UPC]);
+  });
+
+  it("freezes the picture on every scan until Scan next is tapped", async () => {
+    const { isVideoPlaying, getOpenCameraCount } = installFakeCamera();
+    const { getScannedUpcs } = renderScanner();
+    openSettings();
+    fireEvent.click(screen.getByLabelText("Pause after each scan"));
+    await closeSettings();
+
+    await seeUpc(FIRST_UPC);
+    await passTime(2000);
+    expect(getScannedUpcs()).toEqual([FIRST_UPC]);
+    expect(getPendingReadCount()).toBe(0);
+    expect(isVideoPlaying()).toBe(false);
+    expect(getOpenCameraCount()).toBe(1);
+
+    fireEvent.click(getScanNextButton()!);
+    expect(getScanNextButton()).toBeNull();
+    await seeUpc(SECOND_UPC);
+    expect(getScannedUpcs()).toEqual([FIRST_UPC, SECOND_UPC]);
+    expect(isVideoPlaying()).toBe(false);
+    expect(getScanNextButton()).not.toBeNull();
+  });
+
+  describe("once turned on", () => {
+    beforeEach(() => {
+      saveScannerSettings({ isPauseAfterScanOn: true });
+    });
+
+    it("swaps the zoom slider for Scan next and keeps the crosshairs green", async () => {
+      installFakeCamera({ zoomRange });
+      renderScanner();
+      await seeUpc(FIRST_UPC);
+      await passTime(2000);
+
+      expect(screen.queryByRole("slider", { name: "Zoom" })).toBeNull();
+      expect(document.querySelector(".barcode-camera-view__crosshairs--read")).not.toBeNull();
+
+      fireEvent.click(getScanNextButton()!);
+      await readRawValues();
+      expect(screen.getByRole("slider", { name: "Zoom" })).toBeTruthy();
+      expect(document.querySelector(".barcode-camera-view__crosshairs--read")).toBeNull();
+    });
+
+    it("also continues on a tap on the picture", async () => {
+      const { getScannedUpcs } = renderScanner();
+      await seeUpc(FIRST_UPC);
+      fireEvent.click(document.querySelector(".barcode-camera-view__frozen-picture")!);
+      await seeUpc(SECOND_UPC);
+      expect(getScannedUpcs()).toEqual([FIRST_UPC, SECOND_UPC]);
+    });
+
+    it("ignores the same UPC for 5 seconds after Scan next, however long the freeze was", async () => {
+      const { getScannedUpcs } = renderScanner();
+      await seeUpc(FIRST_UPC);
+      await passTime(20_000);
+      fireEvent.click(getScanNextButton()!);
+
+      await passTime(4000);
+      await seeUpc(FIRST_UPC);
+      expect(getScannedUpcs()).toEqual([FIRST_UPC]);
+
+      await passTime(5100);
+      await seeUpc(FIRST_UPC);
+      expect(getScannedUpcs()).toEqual([FIRST_UPC, FIRST_UPC]);
+    });
+
+    it("stays frozen after the page was hidden, then continues with a working camera", async () => {
+      const { isVideoPlaying, endCamera, getOpenCameraCount } = installFakeCamera();
+      const { getScannedUpcs } = renderScanner();
+      await seeUpc(FIRST_UPC);
+
+      await setIsPageHidden(true);
+      await endCamera();
+      await setIsPageHidden(false);
+      await passTime(3000);
+      expect(isVideoPlaying()).toBe(false);
+      expect(getPendingReadCount()).toBe(0);
+
+      fireEvent.click(getScanNextButton()!);
+      await seeUpc(SECOND_UPC);
+      expect(getScannedUpcs()).toEqual([FIRST_UPC, SECOND_UPC]);
+      expect(getOpenCameraCount()).toBe(1);
+    });
+
+    it("stays frozen when the browser takes the camera away or mutes it", async () => {
+      const { isVideoPlaying, endCamera, setIsCameraMuted, getUserMedia } = installFakeCamera();
+      renderScanner();
+      await seeUpc(FIRST_UPC);
+
+      await setIsCameraMuted(true);
+      await setIsCameraMuted(false);
+      expect(isVideoPlaying()).toBe(false);
+      await endCamera();
+      expect(getUserMedia).toHaveBeenCalledOnce();
+    });
+
+    it("freezes on a scan made while the camera was being restarted", async () => {
+      const { endCamera, isVideoPlaying, getOpenCameraCount } = installFakeCamera();
+      const { getScannedUpcs } = renderScanner();
+      await readRawValues();
+      await passTime(100);
+
+      // The read is under way while the camera restarts
+      let openCamera = () => {};
+      const { mediaDevices } = navigator;
+      const getUserMedia = mediaDevices.getUserMedia.bind(mediaDevices);
+      mediaDevices.getUserMedia = async (constraints) => {
+        await new Promise<void>((resolve) => (openCamera = resolve));
+        return getUserMedia(constraints);
+      };
+      await endCamera();
+      await seeUpc(FIRST_UPC);
+      openCamera();
+      await passTime(1000);
+      expect(isVideoPlaying()).toBe(false);
+      expect(getOpenCameraCount()).toBe(0);
+
+      mediaDevices.getUserMedia = getUserMedia;
+      fireEvent.click(getScanNextButton()!);
+      await seeUpc(SECOND_UPC);
+      expect(getScannedUpcs()).toEqual([FIRST_UPC, SECOND_UPC]);
+    });
+
+    it("continues once it's turned off and the settings are closed", async () => {
+      const { getScannedUpcs } = renderScanner();
+      await seeUpc(FIRST_UPC);
+      openSettings();
+      fireEvent.click(screen.getByLabelText("Pause after each scan"));
+      await passTime(1000);
+      expect(getPendingReadCount()).toBe(0);
+
+      await closeSettings();
+      expect(getScanNextButton()).toBeNull();
+      await seeUpc(SECOND_UPC);
+      expect(getScannedUpcs()).toEqual([FIRST_UPC, SECOND_UPC]);
+    });
+
+    it("continues after a reset to defaults", async () => {
+      vi.stubGlobal("confirm", () => true);
+      renderScanner();
+      await seeUpc(FIRST_UPC);
+      expect(getScanNextButton()).not.toBeNull();
+      openSettings();
+      fireEvent.click(screen.getByRole("button", { name: "Reset to defaults" }));
+      await closeSettings();
+      expect(getScanNextButton()).toBeNull();
+      await readRawValues();
+    });
+
+    it("continues after a visit to the Keyboard tab, where a typed UPC freezes nothing", async () => {
+      const { getScannedUpcs } = renderScanner();
+      await seeUpc(FIRST_UPC);
+      expect(getScanNextButton()).not.toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Keyboard" }));
+      fireEvent.change(screen.getByLabelText("UPC Number"), { target: { value: SECOND_UPC } });
+      fireEvent.click(screen.getByRole("button", { name: "Submit UPC" }));
+      fireEvent.click(screen.getByRole("button", { name: "Scanner" }));
+
+      expect(getScanNextButton()).toBeNull();
+      await readRawValues();
+      expect(getScannedUpcs()).toEqual([FIRST_UPC, SECOND_UPC]);
+    });
   });
 });
 

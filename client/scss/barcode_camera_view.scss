@@ -79,6 +79,28 @@
     }
   }
 
+  // Below the settings button, which still works while the picture is frozen
+  &__frozen-picture {
+    position: absolute;
+    inset: 0;
+    border: 0;
+    background: none;
+  }
+
+  // The zoom slider or Scan next. The same height for both, so the page doesn't move when they swap.
+  &__controls {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    height: 2.75rem;
+    margin-top: 0.5rem;
+    padding: 0 0.5rem;
+
+    .btn {
+      height: 100%;
+    }
+  }
+
   &__settings-button {
     position: absolute;
     top: 0;

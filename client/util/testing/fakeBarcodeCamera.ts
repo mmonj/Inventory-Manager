@@ -140,6 +140,9 @@ export function installFakeCamera({ isPageTapped = true, zoomRange }: IFakeCamer
     isVideoPaused.mockReturnValue(false);
     return Promise.resolve();
   });
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {
+    isVideoPaused.mockReturnValue(true);
+  });
   vi.spyOn(HTMLMediaElement.prototype, "readyState", "get").mockImplementation(function (
     this: HTMLMediaElement
   ) {

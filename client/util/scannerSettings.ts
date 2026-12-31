@@ -13,9 +13,10 @@ export interface IScannerSettings {
   defaultZoom: number;
   crosshairsWidth: TCrosshairsWidth;
   isSoundOn: boolean;
-  isVibrationOn: boolean;
   /** Whether a UPC has to be read twice before it counts as a scan. */
   isDoubleCheckOn: boolean;
+  /** Whether the picture freezes on every scan, until the field rep continues. */
+  isPauseAfterScanOn: boolean;
 }
 
 export const DEFAULT_SCANNER_SETTINGS: IScannerSettings = {
@@ -24,8 +25,8 @@ export const DEFAULT_SCANNER_SETTINGS: IScannerSettings = {
   defaultZoom: 1.5,
   crosshairsWidth: "medium",
   isSoundOn: true,
-  isVibrationOn: false,
   isDoubleCheckOn: true,
+  isPauseAfterScanOn: false,
 };
 
 function isBoolean(value: unknown): boolean {
@@ -37,8 +38,8 @@ const settingValidators: Record<keyof IScannerSettings, (value: unknown) => bool
   defaultZoom: (value) => typeof value === "number" && value > 0,
   crosshairsWidth: (value) => CROSSHAIRS_WIDTHS.includes(value as TCrosshairsWidth),
   isSoundOn: isBoolean,
-  isVibrationOn: isBoolean,
   isDoubleCheckOn: isBoolean,
+  isPauseAfterScanOn: isBoolean,
 };
 
 /** Uses the default for any setting that is missing or invalid. */

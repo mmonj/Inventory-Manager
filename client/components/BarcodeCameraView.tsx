@@ -11,6 +11,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { ErrorAlert } from "@client/components/ErrorAlert";
 import { ScannerSettingsModal } from "@client/components/ScannerSettingsModal";
 import { StartScanningButton } from "@client/components/StartScanningButton";
+import { useIdleTimeout } from "@client/hooks/useIdleTimeout";
 import { TScanErrorCallback, TScanSuccessCallback } from "@client/types";
 import {
   IZoomRange,
@@ -21,15 +22,15 @@ import {
   limitZoom,
 } from "@client/util/barcodeCamera";
 import { TBarcodeReader, loadBarcodeReader, readUpc } from "@client/util/barcodeReader";
-import { startCameraSession } from "@client/util/cameraSession";
+import { ICameraSession, startCameraSession } from "@client/util/cameraSession";
 import { DEFAULT_SCANNER_SETTINGS, IScannerSettings } from "@client/util/scannerSettings";
-import { vibrate } from "@client/util/vibration";
 
 import "@client/scss/barcode_camera_view.scss";
 
 const SAME_UPC_RESCAN_DELAY_MS = 5000;
 const DOUBLE_CHECK_WINDOW_MS = 1000;
 const FLASH_DURATION_MS = 500;
+const IDLE_TIMEOUT_MS = 5 * 60 * 1000;
 
 const READER_ERROR_MESSAGE =
   "The barcode reader couldn't be loaded. Check your signal, then tap Retry.";
@@ -75,10 +76,14 @@ export function BarcodeCameraView({
   const [zoomableCamera, setZoomableCamera] = useState<IZoomableCamera | null>(null);
   const [isFlashing, setIsFlashing] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isFrozen, setIsFrozen] = useState(false);
+  // The camera is off until the field rep resumes scanning
+  const [isIdle, setIsIdle] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const crosshairsRef = useRef<HTMLDivElement>(null);
   const readTimeRef = useRef<HTMLDivElement>(null);
+  const cameraSessionRef = useRef<ICameraSession | null>(null);
   const flashTimeoutIdRef = useRef<number | undefined>(undefined);
   const lastSightingRef = useRef({ upc: "", timeSeenMs: 0 });
   // Unlike a sighting, it may still be waiting for the double-check
@@ -97,6 +102,15 @@ export function BarcodeCameraView({
     latestPropsRef.current = latestProps;
   });
 
+  const restartIdleTimeout = useIdleTimeout({
+    isEnabled: problem === null && !isIdle,
+    timeoutMs: IDLE_TIMEOUT_MS,
+    onIdle: () => {
+      setIsIdle(true);
+      setIsFrozen(false);
+    },
+  });
+
   function flashCrosshairs(): void {
     window.clearTimeout(flashTimeoutIdRef.current);
     setIsFlashing(true);
@@ -105,7 +119,8 @@ export function BarcodeCameraView({
 
   useEffect(() => () => window.clearTimeout(flashTimeoutIdRef.current), []);
 
-  function handleSighting(upc: string): void {
+  /** Returns whether it counts as a scan. */
+  function handleSighting(upc: string): boolean {
     const previousSighting = lastSightingRef.current;
     const previousRead = lastReadRef.current;
     const timeSeenMs = Date.now();
@@ -118,17 +133,36 @@ export function BarcodeCameraView({
       upc === previousRead.upc && timeSeenMs - previousRead.timeSeenMs <= DOUBLE_CHECK_WINDOW_MS;
 
     if (!isStillInView && latestPropsRef.current.settings.isDoubleCheckOn && !isDoubleChecked) {
-      return;
+      return false;
     }
 
     // Updated even when the scan is ignored, so a barcode held in view never scans twice
     lastSightingRef.current = { upc, timeSeenMs };
-    if (isStillInView) return;
+    if (isStillInView) return false;
 
+    restartIdleTimeout();
     flashCrosshairs();
     if (latestPropsRef.current.settings.isSoundOn) latestPropsRef.current.playScanSound();
-    if (latestPropsRef.current.settings.isVibrationOn) vibrate();
     void latestPropsRef.current.scanSuccessCallback(upc);
+    return true;
+  }
+
+  /** The phone is probably still pointed at the barcode that was scanned last. */
+  function ignoreLastUpcForNow(): void {
+    lastSightingRef.current.timeSeenMs = Date.now();
+  }
+
+  function continueScanning(): void {
+    if (!isFrozen) return;
+
+    ignoreLastUpcForNow();
+    setIsFrozen(false);
+    cameraSessionRef.current?.unfreeze();
+  }
+
+  function resumeFromIdle(): void {
+    ignoreLastUpcForNow();
+    setIsIdle(false);
   }
 
   function showReadTime(readTimeMs: number, video: HTMLVideoElement): void {
@@ -138,12 +172,15 @@ export function BarcodeCameraView({
   }
 
   useEffect(() => {
+    if (isIdle) return;
+
     const video = videoRef.current!;
     const crosshairs = crosshairsRef.current!;
     const canvas = document.createElement("canvas");
     let hasStopped = false;
     let barcodeReader: TBarcodeReader | null = null;
-    // Whether the video shows what the camera sees now, and not a frame from before the page was hidden
+    // Whether the video shows what the camera sees now, and not a frozen picture or a frame from
+    // before the page was hidden
     let isVideoCurrent = false;
     let timesHidden = 0;
     let isReading = false;
@@ -156,7 +193,14 @@ export function BarcodeCameraView({
     function stop(): void {
       hasStopped = true;
       window.clearTimeout(nextReadTimeoutId);
-      endCameraSession();
+      cameraSession.end();
+    }
+
+    function freeze(): void {
+      isVideoCurrent = false;
+      window.clearTimeout(nextReadTimeoutId);
+      cameraSession.freeze();
+      setIsFrozen(true);
     }
 
     function fail(newProblem: IProblem, error: unknown): void {
@@ -206,10 +250,12 @@ export function BarcodeCameraView({
       const { readsPerSecond } = latestPropsRef.current.settings;
       scheduleNextRead(Math.max(0, 1000 / readsPerSecond - elapsedMs));
 
-      if (upc !== null && isOutcomeWanted()) handleSighting(upc);
+      if (upc === null || !isOutcomeWanted()) return;
+      const isScan = handleSighting(upc);
+      if (isScan && latestPropsRef.current.settings.isPauseAfterScanOn) freeze();
     }
 
-    const endCameraSession = startCameraSession({
+    const cameraSession = startCameraSession({
       video,
       onPlaying: (track) => {
         const zoomRange = getZoomRange(track);
@@ -231,6 +277,8 @@ export function BarcodeCameraView({
       },
     });
 
+    cameraSessionRef.current = cameraSession;
+
     loadBarcodeReader(djangoContext.STATIC_URL).then(
       (loadedReader) => {
         barcodeReader = loadedReader;
@@ -240,7 +288,7 @@ export function BarcodeCameraView({
     );
 
     return stop;
-  }, [djangoContext.STATIC_URL, startCount]);
+  }, [djangoContext.STATIC_URL, startCount, isIdle]);
 
   useEffect(() => {
     if (zoomableCamera === null) return;
@@ -256,11 +304,12 @@ export function BarcodeCameraView({
 
     // Shows that it works, for example that the phone isn't muted
     if (changedSettings.isSoundOn === true) playScanSound();
-    if (changedSettings.isVibrationOn === true) vibrate();
+    if (changedSettings.isPauseAfterScanOn === false) continueScanning();
   }
 
   function resetSettings(): void {
     onSettingsChange(DEFAULT_SCANNER_SETTINGS);
+    continueScanning();
   }
 
   function startOver(): void {
@@ -287,31 +336,93 @@ export function BarcodeCameraView({
 
   return (
     <div>
-      <div className="barcode-camera-view">
-        <video
-          ref={videoRef}
-          className="barcode-camera-view__video"
-          aria-label="Camera preview"
-          muted
-          playsInline
-        />
-        <div
-          ref={crosshairsRef}
-          className={
-            `barcode-camera-view__crosshairs barcode-camera-view__crosshairs--${settings.crosshairsWidth}` +
-            (isFlashing ? " barcode-camera-view__crosshairs--read" : "")
-          }
-        />
-        <button
-          type="button"
-          className="barcode-camera-view__settings-button"
-          aria-label="Scanner settings"
-          onClick={() => setIsSettingsOpen(true)}
-        >
-          <FontAwesomeIcon icon={faCog} />
-        </button>
-      </div>
+      {isIdle ? (
+        <div className="p-3 text-center">
+          <p>Camera turned off to save battery</p>
+          <Button
+            type="button"
+            variant="primary"
+            size="lg"
+            className="w-100"
+            onClick={resumeFromIdle}
+          >
+            Resume scanning
+          </Button>
+        </div>
+      ) : (
+        <>
+          <div className="barcode-camera-view">
+            <video
+              ref={videoRef}
+              className="barcode-camera-view__video"
+              aria-label="Camera preview"
+              muted
+              playsInline
+            />
+            <div
+              ref={crosshairsRef}
+              className={
+                `barcode-camera-view__crosshairs barcode-camera-view__crosshairs--${settings.crosshairsWidth}` +
+                (isFlashing || isFrozen ? " barcode-camera-view__crosshairs--read" : "")
+              }
+            />
+            {isFrozen && (
+              // Only a bigger target for the same thing, so keyboards and screen readers skip it
+              <button
+                type="button"
+                className="barcode-camera-view__frozen-picture"
+                aria-hidden="true"
+                tabIndex={-1}
+                onClick={continueScanning}
+              />
+            )}
+            <button
+              type="button"
+              className="barcode-camera-view__settings-button"
+              aria-label="Scanner settings"
+              onClick={() => setIsSettingsOpen(true)}
+            >
+              <FontAwesomeIcon icon={faCog} />
+            </button>
+          </div>
 
+          {isFrozen && (
+            <div className="barcode-camera-view__controls">
+              <Button type="button" variant="primary" className="w-100" onClick={continueScanning}>
+                Scan next
+              </Button>
+            </div>
+          )}
+          {!isFrozen && zoomableCamera !== null && shownZoom !== null && (
+            <label className="barcode-camera-view__controls">
+              Zoom
+              <input
+                type="range"
+                className="form-range"
+                min={zoomableCamera.zoomRange.min}
+                max={zoomableCamera.zoomRange.max}
+                step={zoomableCamera.zoomRange.step}
+                value={shownZoom}
+                aria-valuetext={`${shownZoom.toFixed(1)}x`}
+                onChange={(event) => onZoomChange(Number(event.target.value))}
+              />
+              <span className="barcode-camera-view__zoom-reading" aria-hidden="true">
+                {shownZoom.toFixed(1)}x
+              </span>
+            </label>
+          )}
+          {!isFrozen && zoomableCamera === null && settings.isPauseAfterScanOn && (
+            // Keeps the space, so Scan next doesn't move the page
+            <div className="barcode-camera-view__controls" />
+          )}
+
+          {import.meta.env.DEV && (
+            <div ref={readTimeRef} className="small text-center text-secondary mt-2" />
+          )}
+        </>
+      )}
+
+      {/* Stays open when the camera is turned off behind it */}
       <ScannerSettingsModal
         isOpen={isSettingsOpen}
         settings={settings}
@@ -320,29 +431,6 @@ export function BarcodeCameraView({
         onReset={resetSettings}
         onHide={() => setIsSettingsOpen(false)}
       />
-
-      {zoomableCamera !== null && shownZoom !== null && (
-        <label className="d-flex align-items-center gap-3 mt-3 px-2">
-          Zoom
-          <input
-            type="range"
-            className="form-range"
-            min={zoomableCamera.zoomRange.min}
-            max={zoomableCamera.zoomRange.max}
-            step={zoomableCamera.zoomRange.step}
-            value={shownZoom}
-            aria-valuetext={`${shownZoom.toFixed(1)}x`}
-            onChange={(event) => onZoomChange(Number(event.target.value))}
-          />
-          <span className="barcode-camera-view__zoom-reading" aria-hidden="true">
-            {shownZoom.toFixed(1)}x
-          </span>
-        </label>
-      )}
-
-      {import.meta.env.DEV && (
-        <div ref={readTimeRef} className="small text-center text-secondary mt-2" />
-      )}
     </div>
   );
 }

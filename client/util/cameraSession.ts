@@ -19,6 +19,18 @@ interface ICameraSessionOptions {
   onFailure: (error: unknown, wasPlaying: boolean) => void;
 }
 
+export interface ICameraSession {
+  /**
+   * Holds the picture still but leaves the camera on. Nothing plays the video or restarts the camera
+   * until `unfreeze`, not even a return to the page.
+   */
+  freeze: () => void;
+  /** `onPlaying` is called once the video shows what the camera sees again. */
+  unfreeze: () => void;
+  /** Turns the camera off. */
+  end: () => void;
+}
+
 /** Also resolves when no new frame arrives in time, or when the browser can't report one. */
 function waitForNewFrame(video: HTMLVideoElement): Promise<void> {
   // Missing in older browsers
@@ -36,18 +48,17 @@ function waitForNewFrame(video: HTMLVideoElement): Promise<void> {
 /**
  * Shows the rear camera in the video, and gets it going again after the page was hidden. A phone that
  * is locked or switched to another app may pause the video, or mute or end the camera.
- *
- * Returns a function that ends the session and turns the camera off.
  */
 export function startCameraSession({
   video,
   onPlaying,
   onPageHidden,
   onFailure,
-}: ICameraSessionOptions): () => void {
+}: ICameraSessionOptions): ICameraSession {
   let hasEnded = false;
   let hasPlayed = false;
   let isOpening = false;
+  let isFrozen = false;
   let stream: MediaStream | null = null;
   let latestPlayNumber = 0;
   let mutedTimeoutId: number | undefined;
@@ -59,6 +70,11 @@ export function startCameraSession({
 
   function isPageHidden(): boolean {
     return document.visibilityState === "hidden";
+  }
+
+  /** Whether the camera is left alone until the return to the page, or until `unfreeze`. */
+  function isOnHold(): boolean {
+    return isFrozen || isPageHidden();
   }
 
   function turnCameraOff(): void {
@@ -76,8 +92,8 @@ export function startCameraSession({
 
   function handleFailure(error: unknown): void {
     turnCameraOff();
-    // Failing is expected while the page is hidden. The return starts the camera again.
-    if (isPageHidden()) return;
+    // Failing is expected while the page is hidden. The end of the hold starts the camera again.
+    if (isOnHold()) return;
 
     endSession();
     onFailure(error, hasPlayed);
@@ -98,8 +114,8 @@ export function startCameraSession({
       isOpening = false;
     }
 
-    // The scanner may have closed while the camera was opening
-    if (isOver()) {
+    // The scanner may have closed or frozen while the camera was opening
+    if (isOver() || isFrozen) {
       closeCamera(openedStream);
       return;
     }
@@ -109,10 +125,10 @@ export function startCameraSession({
 
     const [track] = openedStream.getVideoTracks();
     track.addEventListener("ended", () => {
-      if (stream === openedStream && !isPageHidden()) void startCamera();
+      if (stream === openedStream && !isOnHold()) void startCamera();
     });
     track.addEventListener("unmute", () => {
-      if (stream === openedStream && !isPageHidden()) void playVideo(track, handleFailure);
+      if (stream === openedStream && !isOnHold()) void playVideo(track, handleFailure);
     });
 
     await playVideo(track, handleFailure);
@@ -157,8 +173,8 @@ export function startCameraSession({
     }
 
     void playVideo(track, () => {
-      // Hidden again already, so leave it to the next return
-      if (!isPageHidden()) void startCamera();
+      // On hold again already, so leave it to the end of that
+      if (!isOnHold()) void startCamera();
     });
 
     if (track.muted) {
@@ -171,11 +187,25 @@ export function startCameraSession({
   function handleVisibilityChange(): void {
     window.clearTimeout(mutedTimeoutId);
     if (isPageHidden()) onPageHidden();
-    else resumeCamera();
+    else if (!isFrozen) resumeCamera();
+  }
+
+  function freeze(): void {
+    isFrozen = true;
+    window.clearTimeout(mutedTimeoutId);
+    // Takes over from a call to play the video that is still under way
+    latestPlayNumber++;
+    video.pause();
+  }
+
+  function unfreeze(): void {
+    if (!isFrozen || hasEnded) return;
+    isFrozen = false;
+    resumeCamera();
   }
 
   document.addEventListener("visibilitychange", handleVisibilityChange);
   void startCamera();
 
-  return endSession;
+  return { freeze, unfreeze, end: endSession };
 }

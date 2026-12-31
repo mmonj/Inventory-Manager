@@ -59,6 +59,9 @@ export function limitZoom(zoom: number, { min, max }: IZoomRange): number {
 }
 
 export async function applyZoom(track: MediaStreamTrack, zoom: number): Promise<void> {
+  // The camera is off, so there is nothing to zoom
+  if (track.readyState === "ended") return;
+
   try {
     await track.applyConstraints({ advanced: [{ zoom }] } as unknown as MediaTrackConstraints);
   } catch (error) {

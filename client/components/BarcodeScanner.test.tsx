@@ -972,6 +972,146 @@ describe("BarcodeScanner's recovery after the page was hidden", () => {
   });
 });
 
+describe("BarcodeScanner's idle auto-pause", () => {
+  const MINUTE_MS = 60_000;
+
+  function getResumeButton(): HTMLElement | null {
+    return screen.queryByRole("button", { name: "Resume scanning" });
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  it("turns the camera off after 5 minutes, and one tap turns it on again", async () => {
+    const { getOpenCameraCount } = installFakeCamera();
+    const scanSuccessCallback = vi.fn();
+    renderScanner(scanSuccessCallback);
+    await readRawValues();
+
+    await passTime(4.9 * MINUTE_MS);
+    expect(getOpenCameraCount()).toBe(1);
+    expect(getResumeButton()).toBeNull();
+
+    await passTime(0.2 * MINUTE_MS);
+    expect(getOpenCameraCount()).toBe(0);
+    expect(screen.getByText("Camera turned off to save battery")).toBeTruthy();
+
+    // This read was already under way
+    await seeUpc(FIRST_UPC);
+    expect(scanSuccessCallback).not.toHaveBeenCalled();
+
+    fireEvent.click(getResumeButton()!);
+    expect(getResumeButton()).toBeNull();
+    await seeUpc(FIRST_UPC);
+    expect(scanSuccessCallback).toHaveBeenCalledExactlyOnceWith(FIRST_UPC);
+    expect(getOpenCameraCount()).toBe(1);
+
+    await passTime(5.1 * MINUTE_MS);
+    expect(getResumeButton()).not.toBeNull();
+  });
+
+  it.each([
+    ["a tap", () => fireEvent.pointerDown(document.body)],
+    ["a scroll", () => fireEvent.scroll(document.body)],
+    ["a key press", () => fireEvent.keyDown(document.body)],
+    ["typing", () => fireEvent.input(document.body)],
+    ["a scan", () => seeUpc(FIRST_UPC)],
+  ])("starts the 5 minutes over on %s", async (_activity, act) => {
+    renderScanner();
+    await passTime(4 * MINUTE_MS);
+    await act();
+    await passTime(4 * MINUTE_MS);
+    expect(getResumeButton()).toBeNull();
+
+    await passTime(1.1 * MINUTE_MS);
+    expect(getResumeButton()).not.toBeNull();
+  });
+
+  it("isn't held off by a barcode that stays in view", async () => {
+    renderScanner();
+    for (let i = 0; i < 160 && getResumeButton() === null; i++) {
+      await seeUpc(FIRST_UPC);
+      await passTime(2000);
+    }
+    expect(getResumeButton()).not.toBeNull();
+  });
+
+  it("doesn't scan the barcode it was left on again right after resuming", async () => {
+    const scanSuccessCallback = vi.fn();
+    renderScanner(scanSuccessCallback);
+    await seeUpc(FIRST_UPC);
+    await passTime(5.1 * MINUTE_MS);
+
+    fireEvent.click(getResumeButton()!);
+    // The read from before is dropped
+    await readRawValues();
+    await seeUpc(FIRST_UPC);
+    expect(scanSuccessCallback).toHaveBeenCalledOnce();
+  });
+
+  it("starts the 5 minutes over on a return to the page, however long that took", async () => {
+    renderScanner();
+    await readRawValues();
+    await setIsPageHidden(true);
+    await passTime(20 * MINUTE_MS);
+    await setIsPageHidden(false);
+    expect(getResumeButton()).toBeNull();
+
+    await passTime(4.9 * MINUTE_MS);
+    expect(getResumeButton()).toBeNull();
+    await passTime(0.2 * MINUTE_MS);
+    expect(getResumeButton()).not.toBeNull();
+  });
+
+  it("goes straight to scanning after resuming from a frozen picture", async () => {
+    saveScannerSettings({ isPauseAfterScanOn: true });
+    const { getOpenCameraCount } = installFakeCamera();
+    const scanSuccessCallback = vi.fn();
+    renderScanner(scanSuccessCallback);
+    await seeUpc(FIRST_UPC);
+    await passTime(5.1 * MINUTE_MS);
+    expect(getOpenCameraCount()).toBe(0);
+    expect(screen.queryByRole("button", { name: "Scan next" })).toBeNull();
+
+    fireEvent.click(getResumeButton()!);
+    expect(screen.queryByRole("button", { name: "Scan next" })).toBeNull();
+    await seeUpc(SECOND_UPC);
+    expect(scanSuccessCallback).toHaveBeenLastCalledWith(SECOND_UPC);
+  });
+
+  it("also happens while the settings are open, which stay open", async () => {
+    const { getOpenCameraCount } = installFakeCamera();
+    renderScanner();
+    await readRawValues();
+    fireEvent.click(screen.getByRole("button", { name: "Scanner settings" }));
+    await passTime(5.1 * MINUTE_MS);
+
+    expect(getOpenCameraCount()).toBe(0);
+    expect(screen.getByRole("dialog", { name: "Scanner settings" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await passTime(1000);
+    expect(getResumeButton()).not.toBeNull();
+  });
+
+  it("also happens while the page has scanning paused", async () => {
+    const { getOpenCameraCount } = installFakeCamera();
+    render(getScannerElement({ isPaused: true }));
+    await passTime(5.1 * MINUTE_MS);
+    expect(getOpenCameraCount()).toBe(0);
+    expect(getResumeButton()).not.toBeNull();
+  });
+
+  it("leaves a camera problem on screen", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    installFakeCamera().getUserMedia.mockRejectedValue(new DOMException("", "NotFoundError"));
+    renderScanner();
+    await passTime(5.1 * MINUTE_MS);
+    expect(getResumeButton()).toBeNull();
+    expect(screen.getByText(/No camera was found/)).toBeTruthy();
+  });
+});
+
 describe("BarcodeScanner's failures", () => {
   beforeEach(() => {
     vi.spyOn(console, "error").mockImplementation(() => {});
