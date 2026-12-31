@@ -14,11 +14,13 @@ import { useLeavePrompt } from "@client/hooks/useLeavePrompt";
 import { useScanSound } from "@client/hooks/useScanSound";
 import { TScanErrorCallback, TScanSuccessCallback } from "@client/types";
 import { loadBarcodeReader } from "@client/util/barcodeReader";
+import {
+  IScannerSettings,
+  loadScannerSettings,
+  saveScannerSettings,
+} from "@client/util/scannerSettings";
 
 type TNavLinkType = "scanner" | "keyboard";
-
-// Lets the phone be held far enough away for the camera to focus
-const INITIAL_ZOOM = 1.5;
 
 interface IScannerProps {
   scanSuccessCallback: TScanSuccessCallback;
@@ -95,7 +97,9 @@ export function BarcodeScanner({
 }: IScannerProps) {
   const djangoContext = useContext(Context);
   const [activeNavLink, setActiveNavLink] = useState<TNavLinkType>("scanner");
-  const [scannerZoom, setScannerZoom] = useState(INITIAL_ZOOM);
+  // Nothing in the server's render depends on the settings, so loading them can't cause a mismatch
+  const [settings, setSettings] = useState(loadScannerSettings);
+  const [scannerZoom, setScannerZoom] = useState(settings.defaultZoom);
   const [isStartPressed, setIsStartPressed] = useState(false);
   const isPageTapped = useSyncExternalStore(subscribeToNothing, hasPageBeenTapped, () => false);
 
@@ -111,6 +115,12 @@ export function BarcodeScanner({
   useEffect(() => {
     loadBarcodeReader(djangoContext.STATIC_URL).catch(() => {});
   }, [djangoContext.STATIC_URL]);
+
+  function changeSettings(changedSettings: Partial<IScannerSettings>): void {
+    const newSettings = { ...settings, ...changedSettings };
+    setSettings(newSettings);
+    saveScannerSettings(newSettings);
+  }
 
   return (
     <div>
@@ -151,6 +161,8 @@ export function BarcodeScanner({
             isPaused={isPaused}
             preferredZoom={scannerZoom}
             onZoomChange={setScannerZoom}
+            settings={settings}
+            onSettingsChange={changeSettings}
           />
         )}
         {activeNavLink === "keyboard" && (

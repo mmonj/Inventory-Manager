@@ -20,8 +20,6 @@
   &__crosshairs {
     position: absolute;
     inset: 0;
-    width: 68%;
-    max-width: 22rem;
     height: 50%;
     margin: auto;
 
@@ -60,9 +58,37 @@
       opacity: 0.7;
     }
 
+    &--small {
+      width: 50%;
+      max-width: 16rem;
+    }
+
+    &--medium {
+      width: 68%;
+      max-width: 22rem;
+    }
+
+    // Any wider, and the margin that is also read would go past the edges of the preview
+    &--large {
+      width: 80%;
+      max-width: 26rem;
+    }
+
     &--read {
       --crosshairs-color: #2be36b;
     }
+  }
+
+  &__settings-button {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 2.75rem;
+    height: 2.75rem;
+    border: 0;
+    color: #fff;
+    background: none;
+    font-size: 1.25rem;
   }
 
   // Keeps the slider's width steady as the digits change
