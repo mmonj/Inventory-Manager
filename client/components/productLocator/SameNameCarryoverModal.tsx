@@ -125,7 +125,10 @@ export function SameNameCarryoverModal(props: Props) {
         <ul className="small text-muted">
           <li>Only products created on or after the date you choose are checked.</li>
           <li>Names match regardless of capitalization and extra spaces.</li>
-          <li>Products that aren&apos;t in any planogram yet are included.</li>
+          <li>
+            Products that aren&apos;t in any planogram get added to the planograms of their
+            same-name matches.
+          </li>
           <li>Covers the current planograms of every store. Outdated planograms are skipped.</li>
           <li>No product is removed from a planogram.</li>
         </ul>
