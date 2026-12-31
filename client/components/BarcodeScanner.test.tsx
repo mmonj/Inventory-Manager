@@ -325,8 +325,10 @@ describe("BarcodeScanner's zoom", () => {
 
     const slider = await getSlider();
     expect(slider.value).toBe("1.5");
+    expect(screen.getByText("1.5x")).toBeTruthy();
     fireEvent.change(slider, { target: { value: "3" } });
 
+    expect(screen.getByText("3.0x")).toBeTruthy();
     expect(getAppliedZooms()).toEqual([1.5, 3]);
   });
 

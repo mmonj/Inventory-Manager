@@ -205,6 +205,9 @@ export function BarcodeCameraView({
     };
   }, [zoomableCamera, preferredZoom]);
 
+  const shownZoom =
+    zoomableCamera === null ? null : limitZoom(preferredZoom, zoomableCamera.zoomRange);
+
   if (errorMessage !== null) {
     return <ErrorAlert errorMessages={[errorMessage]} />;
   }
@@ -222,7 +225,7 @@ export function BarcodeCameraView({
         <div ref={crosshairsRef} className="barcode-camera-view__crosshairs" />
       </div>
 
-      {zoomableCamera !== null && (
+      {zoomableCamera !== null && shownZoom !== null && (
         <label className="d-flex align-items-center gap-3 mt-3 px-2">
           Zoom
           <input
@@ -231,9 +234,13 @@ export function BarcodeCameraView({
             min={zoomableCamera.zoomRange.min}
             max={zoomableCamera.zoomRange.max}
             step={zoomableCamera.zoomRange.step}
-            value={limitZoom(preferredZoom, zoomableCamera.zoomRange)}
+            value={shownZoom}
+            aria-valuetext={`${shownZoom.toFixed(1)}x`}
             onChange={(event) => onZoomChange(Number(event.target.value))}
           />
+          <span className="barcode-camera-view__zoom-reading" aria-hidden="true">
+            {shownZoom.toFixed(1)}x
+          </span>
         </label>
       )}
 
