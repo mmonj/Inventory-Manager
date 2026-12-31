@@ -11,13 +11,16 @@ import {
   faCheckCircle,
   faExclamationTriangle,
   faPlusCircle,
+  faRedo,
 } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 
 import { BarcodeScanner } from "@client/components/BarcodeScanner";
+import { HintedIconButton } from "@client/components/HintedIconButton";
 import { ProductLocatorModal } from "@client/components/productLocator/ProductLocatorModal";
 import { SnapshotStatus } from "@client/components/productLocator/SnapshotStatus";
 import { LocationItem } from "@client/components/productLocator/productLocatorIndex";
+import { useStaleSnapshotRefresh } from "@client/hooks/productLocator/useStaleSnapshotRefresh";
 import { fetchJsonOrThrow } from "@client/util/commonUtil";
 import { splitHomeLocations } from "@client/util/productLocator/planogramUtil";
 import { createProductLocatorApi } from "@client/util/productLocator/productLocatorApi";
@@ -44,6 +47,21 @@ function scanErrorCallback(errorMessage: string) {
   console.log("Error occurred on scan. Message:", errorMessage);
 }
 
+function formatTakenAt(takenAtMs: number): string {
+  const takenAt = new Date(takenAtMs);
+  const isFromToday = takenAt.toDateString() === new Date().toDateString();
+
+  return takenAt.toLocaleString([], {
+    ...(isFromToday ? {} : { month: "short", day: "numeric" }),
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+function subscribeToNothing() {
+  return () => {};
+}
+
 export function StoreScanner({ store, openingSnapshot }: Props) {
   const djangoContext = React.useContext(Context);
   // Add Location keeps what it was opened with, so a snapshot refresh can't change it under the rep
@@ -59,8 +77,22 @@ export function StoreScanner({ store, openingSnapshot }: Props) {
       return reply.snapshot;
     });
   });
-  const { lookup, takenAtMs, planograms, isRefreshing, refreshErrorMessages } =
-    useSyncExternalStore(productLookup.subscribe, productLookup.getState, productLookup.getState);
+  const {
+    lookup,
+    takenAtMs,
+    staleAtMs,
+    planograms,
+    isRefreshing,
+    needsRefresh,
+    refreshErrorMessages,
+  } = useSyncExternalStore(productLookup.subscribe, productLookup.getState, productLookup.getState);
+  useStaleSnapshotRefresh(staleAtMs, productLookup.refreshStaleSnapshot);
+  // Left out of the server's render, which doesn't know the rep's time zone
+  const takenAtLabel = useSyncExternalStore(
+    subscribeToNothing,
+    () => formatTakenAt(takenAtMs),
+    () => null
+  );
   const product = lookup.status === "found" ? lookup.product : null;
   const { currentHomeLocations, outdatedHomeLocations } = splitHomeLocations(
     product?.home_locations ?? []
@@ -83,6 +115,11 @@ export function StoreScanner({ store, openingSnapshot }: Props) {
     return Promise.resolve();
   }
 
+  async function handleRefresh(): Promise<void> {
+    const isRefreshed = await productLookup.refreshSnapshot();
+    if (isRefreshed) toast.success("Locations refreshed.");
+  }
+
   function handleAddSuccess(savedProduct: TProductAtStore): void {
     setAssignmentForm(null);
     toast.success("Location added.");
@@ -98,18 +135,33 @@ export function StoreScanner({ store, openingSnapshot }: Props) {
     <>
       <section>
         <Card className="shadow-sm border-0 mb-4">
-          <Card.Header className="bg-primary text-white py-3">
-            <h5 className="card-title text-dark text-center mb-0 fw-bold">
+          <Card.Header className="bg-primary text-white py-3 position-relative">
+            <h5 className="card-title text-dark text-center mb-0 px-4 fw-bold">
               <FontAwesomeIcon icon={faCheckCircle} className="me-2" />
               {store.name}
             </h5>
+            {/* The warning has its own refresh button */}
+            {!needsRefresh && (
+              <HintedIconButton
+                icon={faRedo}
+                hint={
+                  takenAtLabel === null
+                    ? "Refresh saved locations"
+                    : `Refresh saved locations. Last saved ${takenAtLabel}.`
+                }
+                isBusy={isRefreshing}
+                className="text-dark position-absolute top-50 end-0 translate-middle-y"
+                onClick={() => void handleRefresh()}
+              />
+            )}
           </Card.Header>
           <Card.Body className="py-3 px-2">
             <SnapshotStatus
-              takenAtMs={takenAtMs}
+              takenAtLabel={takenAtLabel}
+              needsRefresh={needsRefresh}
               isRefreshing={isRefreshing}
               refreshErrorMessages={refreshErrorMessages}
-              onRefresh={() => void productLookup.refreshSnapshot()}
+              onRefresh={() => void handleRefresh()}
             />
             <BarcodeScanner
               {...{ scanSuccessCallback, scanErrorCallback }}

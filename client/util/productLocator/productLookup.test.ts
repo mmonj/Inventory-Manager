@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FetchError } from "@client/util/commonUtil";
 
@@ -240,24 +240,24 @@ describe("refreshSnapshot", () => {
       vi.useRealTimers();
     });
 
-    it("gives up after 60 seconds, and can be tried again", async () => {
+    it("gives up after 30 seconds, and can be tried again", async () => {
       vi.useFakeTimers();
       const { productLookup, downloads } = createScanner();
 
       void productLookup.refreshSnapshot();
-      await vi.advanceTimersByTimeAsync(59_000);
+      await vi.advanceTimersByTimeAsync(29_000);
       expect(productLookup.getState().isRefreshing).toBe(true);
 
       await vi.advanceTimersByTimeAsync(1_000);
       expect(productLookup.getState()).toMatchObject({
         isRefreshing: false,
         takenAtMs: 1000,
-        refreshErrorMessages: ["No reply after 60 seconds. Try again with a better signal."],
+        refreshErrorMessages: ["No reply after 30 seconds. Try again with a better signal."],
       });
 
       // The first refresh's time limit must not carry over to this one
       const retriedRefresh = productLookup.refreshSnapshot();
-      await vi.advanceTimersByTimeAsync(59_000);
+      await vi.advanceTimersByTimeAsync(29_000);
       downloads[1].resolve(newSnapshot);
       await retriedRefresh;
 
@@ -272,6 +272,98 @@ describe("refreshSnapshot", () => {
     void productLookup.refreshSnapshot();
 
     expect(downloads).toHaveLength(1);
+  });
+});
+
+describe("automatic refresh", () => {
+  const THREE_HOURS_MS = 3 * 60 * 60 * 1000;
+  const newSnapshot = createSnapshot({ taken_at_ms: 1000 + THREE_HOURS_MS });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1000 + THREE_HOURS_MS);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("leaves a snapshot that isn't stale alone", () => {
+    vi.setSystemTime(1000 + THREE_HOURS_MS - 1);
+    const { productLookup, downloads } = createScanner();
+
+    void productLookup.refreshStaleSnapshot();
+
+    expect(downloads).toHaveLength(0);
+  });
+
+  it("asks for a manual refresh only once it has failed, without an error", async () => {
+    const { productLookup, downloads } = createScanner();
+
+    const refresh = productLookup.refreshStaleSnapshot();
+    expect(productLookup.getState()).toMatchObject({ isRefreshing: true, needsRefresh: false });
+
+    downloads[0].reject(new FetchError(["Failed to fetch"]));
+    await refresh;
+
+    expect(productLookup.getState()).toMatchObject({
+      isRefreshing: false,
+      needsRefresh: true,
+      refreshErrorMessages: [],
+    });
+  });
+
+  it("keeps asking during a retry, until one succeeds", async () => {
+    const { productLookup, downloads } = createScanner();
+    const failedRefresh = productLookup.refreshStaleSnapshot();
+    downloads[0].reject(new FetchError(["Failed to fetch"]));
+    await failedRefresh;
+
+    const retriedRefresh = productLookup.refreshStaleSnapshot();
+    expect(productLookup.getState().needsRefresh).toBe(true);
+    downloads[1].resolve(newSnapshot);
+    await retriedRefresh;
+
+    expect(productLookup.getState()).toMatchObject({
+      needsRefresh: false,
+      takenAtMs: 1000 + THREE_HOURS_MS,
+    });
+  });
+
+  it("clears a manual refresh's error when it succeeds", async () => {
+    const { productLookup, downloads } = createScanner();
+    const manualRefresh = productLookup.refreshSnapshot();
+    downloads[0].reject(new FetchError(["Failed to fetch"]));
+    await manualRefresh;
+
+    const automaticRefresh = productLookup.refreshStaleSnapshot();
+    downloads[1].resolve(newSnapshot);
+    await automaticRefresh;
+
+    expect(productLookup.getState().refreshErrorMessages).toEqual([]);
+  });
+
+  it("doesn't find a new snapshot stale when the device's clock is hours ahead", async () => {
+    vi.setSystemTime(1000 + 2 * THREE_HOURS_MS);
+    const { productLookup, downloads } = createScanner();
+    const refresh = productLookup.refreshStaleSnapshot();
+    downloads[0].resolve(createSnapshot({ taken_at_ms: 2000 }));
+    await refresh;
+
+    void productLookup.refreshStaleSnapshot();
+
+    expect(downloads).toHaveLength(1);
+  });
+
+  it("asks for a refresh when the snapshot turned stale during a failed manual one", async () => {
+    vi.setSystemTime(1000 + THREE_HOURS_MS - 1);
+    const { productLookup, downloads } = createScanner();
+    const manualRefresh = productLookup.refreshSnapshot();
+    vi.setSystemTime(1000 + THREE_HOURS_MS);
+    downloads[0].reject(new FetchError(["Failed to fetch"]));
+    await manualRefresh;
+
+    expect(productLookup.getState().needsRefresh).toBe(true);
   });
 });
 
