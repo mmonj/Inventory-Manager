@@ -9,7 +9,7 @@ export type TCrosshairsWidth = (typeof CROSSHAIRS_WIDTHS)[number];
 export interface IScannerSettings {
   /** The most reads there can be. A slow phone may not get there. */
   readsPerSecond: number;
-  /** The zoom a visit starts with. May be outside the range of the phone's camera. */
+  /** The zoom after a page load. May be outside the range of the phone's camera. */
   defaultZoom: number;
   crosshairsWidth: TCrosshairsWidth;
   isSoundOn: boolean;
@@ -66,9 +66,11 @@ export function loadScannerSettings(): IScannerSettings {
   }
 }
 
-export function saveScannerSettings(settings: IScannerSettings): void {
+/** Leaves the other saved settings alone, since another tab may have changed them. */
+export function saveScannerSettings(changedSettings: Partial<IScannerSettings>): void {
+  const newSettings = { ...loadScannerSettings(), ...changedSettings };
   try {
-    localStorage.setItem(SCANNER_SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+    localStorage.setItem(SCANNER_SETTINGS_STORAGE_KEY, JSON.stringify(newSettings));
   } catch (error) {
     // The settings still work until the page is closed
     console.error("Failed to save the scanner settings. ", error);

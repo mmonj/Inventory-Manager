@@ -256,7 +256,6 @@ export function BarcodeCameraView({
 
   function handleSettingsChange(changedSettings: Partial<IScannerSettings>): void {
     onSettingsChange(changedSettings);
-    if (changedSettings.defaultZoom !== undefined) onZoomChange(changedSettings.defaultZoom);
 
     // Shows that it works, for example that the phone isn't muted
     if (changedSettings.isSoundOn === true) playScanSound();
@@ -265,7 +264,6 @@ export function BarcodeCameraView({
 
   function resetSettings(): void {
     onSettingsChange(DEFAULT_SCANNER_SETTINGS);
-    onZoomChange(DEFAULT_SCANNER_SETTINGS.defaultZoom);
   }
 
   function startOver(): void {

@@ -117,9 +117,9 @@ export function BarcodeScanner({
   }, [djangoContext.STATIC_URL]);
 
   function changeSettings(changedSettings: Partial<IScannerSettings>): void {
-    const newSettings = { ...settings, ...changedSettings };
-    setSettings(newSettings);
-    saveScannerSettings(newSettings);
+    setSettings({ ...settings, ...changedSettings });
+    if (changedSettings.defaultZoom !== undefined) setScannerZoom(changedSettings.defaultZoom);
+    saveScannerSettings(changedSettings);
   }
 
   return (

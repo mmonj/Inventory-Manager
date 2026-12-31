@@ -132,7 +132,7 @@ describe("The scanner settings", () => {
 });
 
 describe("The scan speed setting", () => {
-  it("changes how often the camera is read, and is kept for the next visit", async () => {
+  it("changes how often the camera is read, and is kept after a page reload", async () => {
     renderScanner();
     openSettings();
     expect(getChosen("Scan speed")).toBe("15 per second");
@@ -151,7 +151,7 @@ describe("The scan speed setting", () => {
 describe("The default zoom setting", () => {
   const zoomRange = { min: 1, max: 8, step: 0.1 };
 
-  it("moves the current zoom too, and is where the zoom starts on the next visit", async () => {
+  it("moves the current zoom too, and is where the zoom starts after a page reload", async () => {
     const { getAppliedZooms } = installFakeCamera({ zoomRange });
     renderScanner();
     await readRawValues();
@@ -186,7 +186,7 @@ describe("The default zoom setting", () => {
 });
 
 describe("The crosshairs width setting", () => {
-  it("resizes the crosshairs, and is kept for the next visit", () => {
+  it("resizes the crosshairs, and is kept after a page reload", () => {
     function getCrosshairsClasses(): string {
       return document.querySelector(".barcode-camera-view__crosshairs")!.className;
     }
@@ -456,12 +456,27 @@ describe("The saved scanner settings", () => {
     expect(screen.getByLabelText<HTMLInputElement>("Scan sound").checked).toBe(true);
   });
 
-  it.each(["not JSON", "null", "[]", "7"])("fall back to the defaults when they're %s", (saved) => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    localStorage.setItem("scanner-settings", saved);
+  it.each(["not JSON", "null", "[]", "7"])(
+    "fall back to the defaults when they're %s",
+    (savedSettingsJson) => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      localStorage.setItem("scanner-settings", savedSettingsJson);
+      renderScanner();
+      openSettings();
+      expect(getChosen("Scan speed")).toBe("15 per second");
+    }
+  );
+
+  it("keep what another tab changed when a different setting is changed here", () => {
     renderScanner();
+    localStorage.setItem("scanner-settings", JSON.stringify({ crosshairsWidth: "large" }));
     openSettings();
-    expect(getChosen("Scan speed")).toBe("15 per second");
+    choose("Scan speed", "5 per second");
+
+    reloadScanner();
+    openSettings();
+    expect(getChosen("Crosshairs width")).toBe("Large");
+    expect(getChosen("Scan speed")).toBe("5 per second");
   });
 
   it("aren't needed: settings work until the page is closed when storage is blocked", () => {
